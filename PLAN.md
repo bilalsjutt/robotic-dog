@@ -97,10 +97,16 @@ dict key `"state"`, is 48 floats in this order:
 | 3 | 6:9   | gravity direction projected into body frame |
 | 4 | 9:21  | joint angles minus default pose (12 joints) |
 | 5 | 21:33 | joint velocities (12) |
-| 6 | 33:45 | previous action (12) |
+| 6 | 33:45 | action from **two** policy steps ago (12) — see note below |
 | 7 | 45:48 | command: x_vel, y_vel, yaw_vel |
 
 Notes:
+- **Action lag (the installed source disagrees with "previous action").**
+  `step()` calls `_get_obs` *before* it sets `info["last_act"] = action`, so the obs
+  produced by stepping with `a_t` carries `a_{t-1}`. The policy therefore chose
+  `a_{t+1}` from an obs containing `a_{t-1}`. The live loop keeps a two-deep action
+  buffer, starting at zeros, to reproduce this. Found by the parity test (stage 2);
+  `test_action_slot_lags_two_steps` pins it down.
 - During training each of these (except last action and command) had uniform noise
   added. **At inference time, do not add noise.** Use clean sensor values.
 - The environment also produces a `"privileged_state"` observation used by the critic
