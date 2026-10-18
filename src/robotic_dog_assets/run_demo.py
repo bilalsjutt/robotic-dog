@@ -8,10 +8,18 @@ import mujoco.viewer
 import numpy as np
 
 from robotic_dog_assets import model
+from robotic_dog_assets.controller import Controller
 
 
 def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="robodog", description=__doc__)
+    parser.add_argument(
+        "--command",
+        nargs=3,
+        type=float,
+        metavar=("X_VEL", "Y_VEL", "YAW_VEL"),
+        help="fixed command instead of live input (m/s, m/s, rad/s)",
+    )
     parser.add_argument(
         "--no-policy",
         action="store_true",
@@ -20,16 +28,28 @@ def parse_args(argv=None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def clamp_command(command: np.ndarray) -> np.ndarray:
+    limits = model.command_limits()
+    return np.clip(command, -limits, limits).astype(np.float32)
+
+
 def main(argv=None) -> None:
     args = parse_args(argv)
 
     mj_model = model.load_model()
     mj_data = mujoco.MjData(mj_model)
-    model.reset_to_home(mj_model, mj_data)
+    policy = None
+    if not args.no_policy:
+        from robotic_dog_assets.policy import Policy
 
-    default_pose = model.default_pose(mj_model)
+        print("loading policy and compiling...")
+        policy = Policy()
+    controller = Controller(mj_model, mj_data, policy)
+
+    command = clamp_command(np.asarray(args.command or [0.0, 0.0, 0.0]))
+    if args.command and not np.allclose(command, args.command):
+        print(f"command clamped to trained range: {command}")
     ctrl_dt = model.ctrl_dt()
-    n_substeps = model.n_substeps()
 
     loop_times = []
     with mujoco.viewer.launch_passive(mj_model, mj_data) as viewer:
@@ -37,12 +57,9 @@ def main(argv=None) -> None:
         while viewer.is_running():
             tick_start = time.perf_counter()
 
-            ctrl = default_pose  # Stage 1: no policy yet.
-
             with viewer.lock():
-                mj_data.ctrl[:] = ctrl
-                for _ in range(n_substeps):
-                    mujoco.mj_step(mj_model, mj_data)
+                ctrl = controller.compute_ctrl(command)
+                controller.apply(ctrl)
             viewer.sync()
 
             # Hold 50 Hz wall-clock; never free-run.
@@ -57,6 +74,8 @@ def main(argv=None) -> None:
     if loop_times:
         dts = np.asarray(loop_times[1:] or loop_times)
         print(f"loop rate: {1.0 / dts.mean():.1f} Hz (target {1.0 / ctrl_dt:.0f} Hz)")
+    if policy is not None:
+        print(policy.latency_report())
 
 
 if __name__ == "__main__":
