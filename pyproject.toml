@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.scripts]
-robotic-dog-assets = "robotic_dog_assets:main"
+robodog = "robotic_dog_assets.run_demo:main"
 
 [build-system]
 requires = ["uv_build>=0.12.3,<0.13.0"]
