@@ -1,0 +1,22 @@
+[project]
+name = "robotic-dog-assets"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "bilalsjutt", email = "bilalzafar098765@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "flax>=0.12.10",
+    "jax>=0.11.2",
+    "mujoco>=3.16.0",
+    "playground>=0.2.0",
+]
+
+[project.scripts]
+robotic-dog-assets = "robotic_dog_assets:main"
+
+[build-system]
+requires = ["uv_build>=0.12.3,<0.13.0"]
+build-backend = "uv_build"
