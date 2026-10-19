@@ -221,6 +221,7 @@ class GroqClient:
             json={
                 "model": config.LLM_MODEL,
                 "temperature": 0,
+                "reasoning_effort": "low",
                 "messages": [
                     {"role": "system", "content": system_prompt(places, here, busy)},
                     {"role": "user", "content": transcript},

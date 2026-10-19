@@ -41,7 +41,7 @@ RAYS_ON_AT_START = True
 # typed commands use the offline keyword fallback and voice is unavailable.
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 WHISPER_MODEL = "whisper-large-v3-turbo"
-LLM_MODEL = "llama-3.3-70b-versatile"
+LLM_MODEL = "openai/gpt-oss-120b"
 NETWORK_TIMEOUT = 4.0  # s, hard limit on each of the speech and LLM calls.
 
 

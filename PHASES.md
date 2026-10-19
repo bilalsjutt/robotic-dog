@@ -293,7 +293,8 @@ The event venue's network will be unreliable. Design for it.
 ## 5.x Implementation notes (added while building)
 
 - `language.py`: `validate` (the whitelist), `keyword_plan` (offline fallback),
-  `GroqClient` (Whisper `whisper-large-v3-turbo`, chat `llama-3.3-70b-versatile`
+  `GroqClient` (Whisper `whisper-large-v3-turbo`, chat `openai/gpt-oss-120b`
+  at low reasoning effort; Llama 3.3 is no longer offered by Groq
   with a forced `submit_plan` tool call; models set in `config.py`) and
   `Interpreter` (worker thread; every network call runs under a hard 4 s
   `future.result(timeout)` so a hung connection is abandoned, not waited on).
