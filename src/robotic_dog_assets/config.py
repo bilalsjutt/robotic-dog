@@ -13,6 +13,12 @@ ENV_IMPL = "jax"
 # Command limits are not hardcoded: model.command_limits() reads them from the
 # installed env config (command_config.a), so they match training.
 
+# Viewer shadow map size. The training XML asks for 8192, which takes ~20 ms a
+# frame on this laptop's integrated GPU and drags the loop below 50 Hz (4096
+# still gave ~46 Hz in the apartment).
+# Rendering only; physics is unaffected.
+SHADOW_SIZE = 2048
+
 # --- Gamepad -----------------------------------------------------------------
 # pygame indices for an Xbox 360 pad (xpad driver, standard SDL layout):
 #   axes:    0 LX, 1 LY, 2 LT, 3 RX, 4 RY, 5 RT   (triggers rest at -1)
@@ -31,6 +37,7 @@ INVERT_YAW_VEL = True
 
 BUTTON_RESET = 6  # Back
 BUTTON_PAUSE = 7  # Start
+BUTTON_CAMERA = 3  # Y: cycle tracking / overhead / corner / free camera
 # No quit button: an accidental press would end the demo. Close the window.
 
 # Pads drift at rest; without a deadzone the robot creeps on its own.
@@ -48,6 +55,7 @@ KEY_STRAFE_LEFT = 268  # Home
 KEY_STRAFE_RIGHT = 269  # End
 KEY_STOP = 257  # Enter
 KEY_RESET = 261  # Delete
+KEY_CAMERA = 260  # Insert
 STEP_X_VEL = 0.25
 STEP_Y_VEL = 0.2
 STEP_YAW_VEL = 0.3

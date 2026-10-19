@@ -163,3 +163,10 @@ def test_backing_into_wall_is_stable(controller, apt_model):
     ]
     assert np.all(d.geom_xpos[bumpers, 0] > wall_face), "body passed into the wall"
     assert d.qpos[2] > 0.2, "trunk dropped"
+
+
+def test_camera_cycle(train_model, apt_model):
+    from robotic_dog_assets.run_demo import camera_names
+
+    assert camera_names(train_model) == ["tracking", "free"]
+    assert camera_names(apt_model) == ["tracking", "overhead", "corner", "free"]

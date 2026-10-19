@@ -26,6 +26,14 @@ watches.
 - `locomotion.ipynb` is the Colab notebook with outputs, for reference only.
 - A `uv` virtual environment exists. `uv run python -m mujoco.viewer` opens a working
   interactive window, so OpenGL/Wayland is not a blocker.
+  *Found in Phase 2:* with GLFW's Wayland build, the viewer's buffer swap blocks
+  forever whenever the compositor stops sending frame callbacks (window hidden or
+  occluded), freezing the control loop. `run_demo.py` therefore selects GLFW's X11
+  build (`PYGLFW_LIBRARY_VARIANT=x11`, i.e. XWayland), which also restores the
+  title bar. Under X11 the training XML's 8192 shadow map costs ~20 ms a frame, so
+  the demo sets `shadowsize` to 2048 (`config.SHADOW_SIZE`; rendering only).
+  The demo also exits with `os._exit(0)` after printing its stats: `mujoco.viewer`
+  registers `glfw.terminate` with atexit from its own thread, which crashed on exit.
 
 **Hardware target:** Dell Latitude 7420, Ubuntu 26.04, Wayland, Intel integrated
 graphics, no NVIDIA GPU. Everything here must run on CPU.
@@ -366,7 +374,9 @@ Instead, build it with `mujoco.MjSpec` in `scene.py`:
 Keep the existing flat ground plane. **Do not add steps, ramps or raised
 thresholds** — the policy was trained on flat ground only and will fall. Set the
 robot's start position inside Room A by offsetting the free-joint `qpos` from the
-`home` keyframe at startup.
+`home` keyframe at startup. *Done in `scene.py` by editing the apartment's `home`
+key x/y in the spec, so Back/Delete reset also returns the robot to Room A; the
+joint part of the keyframe (the default pose) is untouched.*
 
 `run_demo.py` gains a `--scene apartment` argument. With no `--scene`, it loads the
 plain ground from Phase 1, so the simple case stays available for debugging.
@@ -409,6 +419,8 @@ use. **Not** number keys 1/2/3: the viewer uses digits to toggle geom groups, an
 pressing 2 hides the robot's visual meshes. The MuJoCo viewer also cycles cameras
 with `[` and `]`, but an explicit binding is better for a demo. Switch cameras by
 setting `viewer.cam.type` / `fixedcamid` inside `viewer.lock()`.
+*Done:* **Y** on the pad and **Insert** on the keyboard cycle tracking → overhead →
+corner → free (mouse) camera; the flat scene cycles tracking → free.
 
 ## 2.5 Expected behaviour, and what not to "fix"
 

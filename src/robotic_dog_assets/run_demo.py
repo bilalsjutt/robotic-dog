@@ -1,24 +1,42 @@
 """Live Go1 demo: MuJoCo viewer + 50 Hz control loop."""
 
 import argparse
+import os
+import sys
 import time
 
-import mujoco
-import mujoco.viewer
-import numpy as np
+# Use GLFW's X11 build (XWayland), not its Wayland one. Under Wayland the
+# viewer's buffer swap waits for a compositor frame callback that never comes
+# while the window is hidden or occluded, which froze the whole demo (and the
+# window had no title bar). Must be set before mujoco.viewer imports glfw.
+os.environ.setdefault("PYGLFW_LIBRARY_VARIANT", "x11")
 
-from robotic_dog_assets import model
-from robotic_dog_assets.controller import Controller
-from robotic_dog_assets.gamepad import OperatorInput
+import mujoco  # noqa: E402
+import mujoco.viewer  # noqa: E402
+import numpy as np  # noqa: E402
+
+from robotic_dog_assets import config, model, scene  # noqa: E402
+from robotic_dog_assets.controller import Controller  # noqa: E402
+from robotic_dog_assets.gamepad import OperatorInput  # noqa: E402
 
 HELP_TEXT = (
-    "Gamepad: left stick move/strafe, right stick turn, Back reset, Start pause\n"
-    "Keyboard: arrows move/turn, Home/End strafe, Enter stop, Delete reset"
+    "Gamepad: left stick move/strafe, right stick turn, Y camera, Back reset, "
+    "Start pause\n"
+    "Keyboard: arrows move/turn, Home/End strafe, Enter stop, Delete reset, "
+    "Insert camera"
 )
+# Scene cameras, in cycling order, used when the model has them.
+FIXED_CAMERAS = ("overhead", "corner")
 
 
 def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="robodog", description=__doc__)
+    parser.add_argument(
+        "--scene",
+        choices=sorted(scene.SCENES),
+        default="flat",
+        help="flat: open ground (Phase 1); apartment: two rooms with furniture",
+    )
     parser.add_argument(
         "--command",
         nargs=3,
@@ -42,7 +60,28 @@ def clamp_command(command: np.ndarray) -> np.ndarray:
     return np.clip(command, -limits, limits).astype(np.float32)
 
 
-def overlay(source: str, command: np.ndarray, paused: bool):
+def camera_names(mj_model: mujoco.MjModel) -> list[str]:
+    fixed = [
+        name for name in FIXED_CAMERAS
+        if mujoco.mj_name2id(mj_model, mujoco.mjtObj.mjOBJ_CAMERA, name) >= 0
+    ]
+    return ["tracking", *fixed, "free"]
+
+
+def set_camera(viewer, mj_model: mujoco.MjModel, name: str) -> None:
+    """Call inside viewer.lock()."""
+    cam = viewer.cam
+    if name == "tracking":
+        cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+        cam.trackbodyid = mj_model.body("trunk").id
+    elif name == "free":
+        cam.type = mujoco.mjtCamera.mjCAMERA_FREE
+    else:
+        cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
+        cam.fixedcamid = mj_model.camera(name).id
+
+
+def overlay(source: str, command: np.ndarray, paused: bool, camera: str):
     status = "PAUSED" if paused else source
     text = (
         f"forward  {command[0]:+.2f} m/s\n"
@@ -51,7 +90,7 @@ def overlay(source: str, command: np.ndarray, paused: bool):
     )
     return [
         (mujoco.mjtFontScale.mjFONTSCALE_200, mujoco.mjtGridPos.mjGRID_TOPLEFT,
-         "input\n\n\n", f"{status}\n{text}"),
+         "input\n\n\n\ncamera", f"{status}\n{text}\n{camera}"),
         (mujoco.mjtFontScale.mjFONTSCALE_100, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
          HELP_TEXT, None),
     ]
@@ -60,7 +99,8 @@ def overlay(source: str, command: np.ndarray, paused: bool):
 def main(argv=None) -> None:
     args = parse_args(argv)
 
-    mj_model = model.load_model()
+    mj_model = scene.load_scene(args.scene)
+    mj_model.vis.quality.shadowsize = config.SHADOW_SIZE
     mj_data = mujoco.MjData(mj_model)
     policy = None
     if not args.no_policy:
@@ -82,12 +122,17 @@ def main(argv=None) -> None:
     print(f"input: {'fixed ' + str(fixed_command) if fixed_command is not None else operator.source}")
     ctrl_dt = model.ctrl_dt()
 
+    cameras = camera_names(mj_model)
+    camera = 0
     paused = False
     loop_times = []
     try:
         with mujoco.viewer.launch_passive(
             mj_model, mj_data, key_callback=operator.keyboard.key_callback
         ) as viewer:
+            with viewer.lock():
+                viewer.cam.distance, viewer.cam.elevation = 2.5, -20.0
+                set_camera(viewer, mj_model, cameras[camera])
             next_tick = time.perf_counter()
             while viewer.is_running():
                 tick_start = time.perf_counter()
@@ -100,6 +145,9 @@ def main(argv=None) -> None:
                     paused = not paused
 
                 with viewer.lock():
+                    if "camera" in events:
+                        camera = (camera + 1) % len(cameras)
+                        set_camera(viewer, mj_model, cameras[camera])
                     if "reset" in events:
                         controller.reset()
                     if not paused:
@@ -109,6 +157,7 @@ def main(argv=None) -> None:
                     "fixed command" if fixed_command is not None else operator.source,
                     command,
                     paused,
+                    cameras[camera],
                 ))
                 viewer.sync()
 
@@ -129,6 +178,12 @@ def main(argv=None) -> None:
         print(f"loop rate: {1.0 / dts.mean():.1f} Hz (target {1.0 / ctrl_dt:.0f} Hz)")
     if policy is not None:
         print(policy.latency_report())
+    # mujoco.viewer runs glfw.init on its own thread but registers glfw.terminate
+    # with atexit, so interpreter shutdown terminates GLFW from the wrong thread
+    # and crashes (TLS assertion / heap corruption). All work is done; skip it.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 if __name__ == "__main__":

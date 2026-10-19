@@ -55,3 +55,11 @@ def test_gamepad_at_rest_is_zero_command():
     command, _ = operator.poll()
     np.testing.assert_array_equal(command, 0.0)
     assert np.all(np.abs(command) <= LIMITS)
+
+
+def test_keyboard_camera_event():
+    keyboard = KeyboardInput(LIMITS)
+    keyboard.key_callback(config.KEY_CAMERA)
+    command, events = keyboard.poll()
+    assert events == ["camera"]
+    np.testing.assert_array_equal(command, 0.0)

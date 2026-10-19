@@ -1,7 +1,7 @@
 """Operator input: gamepad (pygame) with a keyboard fallback.
 
 Both produce a command (x_vel, y_vel, yaw_vel) clamped to the trained range,
-plus one-shot events ("reset", "pause"). If the pad is unplugged
+plus one-shot events ("reset", "pause", "camera"). If the pad is unplugged
 mid-demo, input falls back to the keyboard; plugging it back in resumes it.
 """
 
@@ -53,6 +53,8 @@ class KeyboardInput:
             elif keycode == config.KEY_RESET:
                 self._command[:] = 0.0
                 self._events.append("reset")
+            elif keycode == config.KEY_CAMERA:
+                self._events.append("camera")
 
     def stop(self) -> None:
         with self._lock:
@@ -70,6 +72,7 @@ class GamepadInput:
     _BUTTON_EVENTS = {
         config.BUTTON_RESET: "reset",
         config.BUTTON_PAUSE: "pause",
+        config.BUTTON_CAMERA: "camera",
     }
 
     def __init__(self, limits: np.ndarray):
