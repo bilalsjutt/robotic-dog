@@ -107,6 +107,19 @@ when the operator says so.
 - Space under tables is marked blocked by default (calmer demo), with an
   option to allow it.
 
+#### Stage 2 notes
+
+- `OccupancyGrid` now rasterises the compiled model's static collision
+  geometry for both scenes: every scenery collision geom (groups 1 and 4)
+  that reaches into 0.04–1.0 m above the floor is projected to a convex
+  floor outline (mesh vertices, or primitive corners) and fills every 5 cm
+  cell it overlaps. Rugs are below the band, table tops inside it (no walking
+  under tables), door lintels above it (doorways open).
+- House map: 206 × 170 cells, built in 0.25 s. Apartment tests unchanged.
+- Closed loop in the house with room-centre goals: seven trips covering
+  every room and doorway, all arrived, zero body contacts, no stuck replans
+  (living room → bathroom, 11 m, 15 s).
+
 ### Stage 3 — Named places
 
 - Places from the house's room labels (kitchen, bedroom, bathroom, living

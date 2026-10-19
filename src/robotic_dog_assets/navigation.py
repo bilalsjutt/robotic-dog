@@ -18,13 +18,18 @@ import dataclasses
 
 import mujoco
 import numpy as np
-from scipy import ndimage, sparse
+from scipy import ndimage, sparse, spatial
 from scipy.sparse import csgraph
 
 from robotic_dog_assets import model, scene
 from robotic_dog_assets.sensors import heading
 
 CELL = 0.05  # m
+# Scenery between these heights blocks the robot. Rugs lie below MAP_LOW; table
+# tops (~0.75 m) are inside the band, so the robot is kept out from under
+# tables; door lintels (~2 m) are above it, so doorways stay open.
+MAP_LOW = 0.04  # m
+MAP_HIGH = 1.0  # m
 INFLATE = 0.25  # Robot half-width plus margin: centres closer than this are blocked.
 PREFERRED_CLEARANCE = 0.7  # Below this, cells cost extra.
 CLEARANCE_WEIGHT = 3.0
@@ -63,36 +68,46 @@ def room_of(xy: np.ndarray) -> str:
 
 
 class OccupancyGrid:
-    """Static scenery footprints rasterised at CELL resolution, plus sensed hits."""
+    """Static scenery footprints rasterised at CELL resolution, plus sensed hits.
 
-    def __init__(self, mj_model: mujoco.MjModel, margin: float = 0.5):
-        boxes = []
-        obstacle = mujoco.mj_name2id(mj_model, mujoco.mjtObj.mjOBJ_GEOM, scene.OBSTACLE)
-        for g in range(mj_model.ngeom):
-            # The runtime box is deliberately not mapped: the ray assist handles it.
-            if mj_model.geom_group[g] != scene.SCENERY_GROUP or g == obstacle:
-                continue
-            assert mj_model.geom_bodyid[g] == 0, "scenery must be static"
-            boxes.append(self._footprint(mj_model, g))
-        boxes = np.asarray(boxes)
-        self.origin = boxes[:, :2].min(axis=0) - margin
-        top = boxes[:, 2:].max(axis=0) + margin
+    Works from the compiled model's collision geometry, so it maps the box
+    apartment and the MolmoSpaces house alike: each static collision geom in the
+    scenery groups that reaches into the MAP_LOW..MAP_HIGH band is projected onto
+    the floor (convex outline of its vertices) and every cell it overlaps is
+    occupied. Convex pieces stay exact; the house's collision meshes are convex
+    decompositions, so their union is the furniture's real footprint.
+    """
+
+    def __init__(self, mj_model: mujoco.MjModel, margin: float = 0.5,
+                 low: float = MAP_LOW, high: float = MAP_HIGH):
+        outlines = list(_scenery_outlines(mj_model, low, high))
+        corners = np.concatenate(outlines)
+        self.origin = corners.min(axis=0) - margin
+        top = corners.max(axis=0) + margin
         self.shape = tuple(np.ceil((top - self.origin) / CELL).astype(int))
         self.static = np.zeros(self.shape, dtype=bool)
-        for lo_x, lo_y, hi_x, hi_y in boxes:
-            (i0, j0), (i1, j1) = self.cell([lo_x, lo_y]), self.cell([hi_x, hi_y])
-            self.static[i0 : i1 + 1, j0 : j1 + 1] = True
+        for outline in outlines:
+            self._fill(outline)
         self.sensed = np.zeros(self.shape, dtype=bool)
         self.update()
 
-    @staticmethod
-    def _footprint(mj_model, g) -> np.ndarray:
-        """Axis-aligned x-y bounds of a (possibly rotated) box geom."""
-        mat = np.zeros(9)
-        mujoco.mju_quat2Mat(mat, mj_model.geom_quat[g])
-        half = np.abs(mat.reshape(3, 3)) @ mj_model.geom_size[g]
-        pos = mj_model.geom_pos[g]
-        return np.concatenate([pos[:2] - half[:2], pos[:2] + half[:2]])
+    def _fill(self, outline: np.ndarray) -> None:
+        """Occupy every cell that overlaps the convex polygon (CCW vertices)."""
+        (i0, j0), (i1, j1) = self.cell(outline.min(axis=0)), self.cell(outline.max(axis=0))
+        ii, jj = np.meshgrid(np.arange(i0, i1 + 1), np.arange(j0, j1 + 1), indexing="ij")
+        centres = self.origin + (np.stack([ii, jj], axis=-1) + 0.5) * CELL
+        inside = np.ones(ii.shape, dtype=bool)
+        for a, b in zip(outline, np.roll(outline, -1, axis=0)):
+            edge = b - a
+            length = np.hypot(*edge)
+            if length < 1e-9:
+                continue
+            normal = np.array([-edge[1], edge[0]]) / length  # Points inwards (CCW).
+            # A cell overlaps the polygon if its centre is within the cell's
+            # half-extent along the normal of every edge.
+            reach = 0.5 * CELL * (abs(normal[0]) + abs(normal[1]))
+            inside &= (centres - a) @ normal >= -reach
+        self.static[ii[inside], jj[inside]] = True
 
     def update(self) -> None:
         """Recompute clearance and the blocked mask after the occupancy changed."""
@@ -128,6 +143,53 @@ class OccupancyGrid:
             return None
         target = np.asarray(self.cell(xy))
         return tuple(free[np.argmin(((free - target) ** 2).sum(axis=1))])
+
+
+def _geom_points(mj_model: mujoco.MjModel, mj_data: mujoco.MjData, g: int) -> np.ndarray | None:
+    """World-frame points whose convex hull bounds geom g."""
+    kind = int(mj_model.geom_type[g])
+    size = mj_model.geom_size[g]
+    if kind == mujoco.mjtGeom.mjGEOM_MESH:
+        mesh = mj_model.geom_dataid[g]
+        start, count = mj_model.mesh_vertadr[mesh], mj_model.mesh_vertnum[mesh]
+        local = mj_model.mesh_vert[start : start + count]
+    else:
+        half = {
+            int(mujoco.mjtGeom.mjGEOM_BOX): size,
+            int(mujoco.mjtGeom.mjGEOM_SPHERE): np.full(3, size[0]),
+            int(mujoco.mjtGeom.mjGEOM_ELLIPSOID): size,
+            int(mujoco.mjtGeom.mjGEOM_CYLINDER): np.array([size[0], size[0], size[1]]),
+            int(mujoco.mjtGeom.mjGEOM_CAPSULE): np.array([size[0], size[0], size[1] + size[0]]),
+        }.get(kind)
+        if half is None:  # Planes, height fields: not scenery here.
+            return None
+        local = np.array(np.meshgrid(*[[-h, h] for h in half])).reshape(3, -1).T
+    rotation = mj_data.geom_xmat[g].reshape(3, 3)
+    return local @ rotation.T + mj_data.geom_xpos[g]
+
+
+def _scenery_outlines(mj_model: mujoco.MjModel, low: float, high: float):
+    """Floor outlines (CCW convex polygons) of static scenery in the height band."""
+    mj_data = mujoco.MjData(mj_model)
+    mujoco.mj_kinematics(mj_model, mj_data)  # Scenery is static: any pose will do.
+    # The runtime box is deliberately not mapped: the ray assist handles it.
+    obstacle = mujoco.mj_name2id(mj_model, mujoco.mjtObj.mjOBJ_GEOM, scene.OBSTACLE)
+    for g in range(mj_model.ngeom):
+        if not scene.SCENERY_MASK[mj_model.geom_group[g]] or g == obstacle:
+            continue
+        if not (mj_model.geom_contype[g] or mj_model.geom_conaffinity[g]):
+            continue
+        assert mj_model.body_weldid[mj_model.geom_bodyid[g]] == 0, "scenery must be static"
+        points = _geom_points(mj_model, mj_data, g)
+        if points is None or points[:, 2].max() < low or points[:, 2].min() > high:
+            continue
+        flat = points[:, :2]
+        try:
+            hull = spatial.ConvexHull(flat)
+            yield flat[hull.vertices]  # 2-D hulls are counter-clockwise.
+        except spatial.QhullError:  # Degenerate (a sliver seen edge-on).
+            lo, hi = flat.min(axis=0), flat.max(axis=0)
+            yield np.array([lo, [hi[0], lo[1]], hi, [lo[0], hi[1]]])
 
 
 # --- Planner -----------------------------------------------------------------------

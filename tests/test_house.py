@@ -180,3 +180,67 @@ def test_camera_guard_pulls_in_front_of_house_walls(rig):
     guard = CameraGuard(m, d)
     guard.update(cam)
     assert cam.distance < min(2.5, clear + 0.3)
+
+
+# --- Map (Stage 2) -------------------------------------------------------------------
+
+from robotic_dog_assets import navigation  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def grid(house):
+    return navigation.OccupancyGrid(house)
+
+
+def _room_points(grid):
+    import json
+
+    layout = json.loads((config.PROJECT_ROOT / "assets" / scene.load_house_layout()["scene"])
+                        .with_suffix(".json").read_text())
+    points = {}
+    for room in layout["rooms"]:
+        polygon = np.array([[p["x"], p["z"]] for p in room["floorPolygon"]])
+        points[room["roomType"]] = grid.centre(grid.nearest_free(polygon.mean(axis=0)))
+    return points
+
+
+def test_map_has_walls_and_furniture_but_not_rugs(house, grid):
+    d = mujoco.MjData(house)
+    mujoco.mj_kinematics(house, d)
+    for name in ("bed", "toilet", "counter", "table"):
+        geoms = [g for g in range(house.ngeom) if name in house.geom(g).name.lower()
+                 and house.geom_group[g] == scene.HOUSE_COLLISION_GROUP]
+        assert geoms, name  # Each piece of that furniture is on the map:
+        assert all(grid.static[grid.cell(d.geom_xpos[g][:2])] for g in geoms[:3]), name
+    assert grid.static.mean() < 0.3  # Mostly floor: rugs and floors are not obstacles.
+
+
+def test_every_room_reachable_from_every_other(grid):
+    planner = navigation.Planner(grid)
+    rooms = _room_points(grid)
+    assert set(rooms) == {"Bedroom", "Bathroom", "Kitchen", "LivingRoom"}
+    for goal in rooms.values():
+        assert planner.set_goal(goal)
+        for start in rooms.values():
+            assert planner.path_from(start) is not None
+
+
+def test_drives_itself_between_rooms_without_contact(rig, grid):
+    controller, sensor, assist = rig
+    m, d = controller.mj_model, controller.mj_data
+    rooms = {k.lower(): v for k, v in _room_points(grid).items()}
+    nav = navigation.Navigator(m, rooms)
+    controller.reset()
+    assist.reset()
+    for goal in ("bathroom", "kitchen", "livingroom"):  # The longest legs.
+        nav.go_to(goal, d)
+        contacts = 0
+        while nav.active:
+            distances = sensor.read()
+            auto = nav.update(d, sensor.hit_points(navigation.SENSED_RANGE))
+            command = assist.adjust(auto if auto is not None else np.zeros(3), distances)
+            controller.apply(controller.compute_ctrl(command))
+            assert not controller.is_down()
+            contacts += _body_contacts(m, d) > 0
+        assert nav.status.state == "arrived", nav.status.message
+        assert contacts == 0, goal
