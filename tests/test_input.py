@@ -69,3 +69,17 @@ def test_keyboard_talk_event():
     keyboard = KeyboardInput(LIMITS)
     keyboard.key_callback(config.KEY_TALK)
     assert keyboard.poll()[1] == ["talk_toggle"]
+
+
+def test_handstand_event_from_key_and_button():
+    from robotic_dog_assets.gamepad import GamepadInput
+
+    keyboard = KeyboardInput(LIMITS)
+    keyboard.key_callback(config.KEY_HANDSTAND)
+    assert keyboard.poll()[1] == ["handstand"]
+    assert GamepadInput._BUTTON_EVENTS[config.BUTTON_HANDSTAND] == "handstand"
+    # Its own button and key: nothing else is bound to them.
+    buttons = [v for k, v in vars(config).items() if k.startswith("BUTTON_")]
+    keys = [v for k, v in vars(config).items() if k.startswith("KEY_")]
+    assert buttons.count(config.BUTTON_HANDSTAND) == 1
+    assert keys.count(config.KEY_HANDSTAND) == 1

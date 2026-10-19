@@ -38,6 +38,7 @@ Close the window or press Ctrl+C in the terminal to quit.
 | Drop / remove a test box | B | F10 |
 | Cancel goal and the whole plan | LB | Enter |
 | Talk (voice instruction) | hold RB, release to send | F11 to start, F11 again to send |
+| Handstand on / off | click the right stick | F12 |
 
 If the pad is unplugged mid-demo the robot stops and the keyboard takes over;
 plugging the pad back in resumes it. Letter and digit keys are left alone: the
@@ -177,6 +178,23 @@ is no transcript to match, so the HUD asks for the instruction to be typed.
 
 LB, Enter, `stop`, or touching a stick cancels the current goal and clears the
 rest of the plan.
+
+## Handstand
+
+A second trained policy (`go1_handstand_policy`, Playground `Go1Handstand`)
+rears the robot up onto its front feet and holds it there. Stand still and click
+the right stick (or F12); click again to walk. The HUD's POLICY row shows which
+policy is driving.
+
+- Refused, with a message, unless the robot is upright and standing still.
+- Entering cancels navigation and the plan. While up, sticks, assist and
+  navigation are suspended (the policy takes no command); voice and typed plans
+  are refused.
+- If the trunk stays below 0.2 m (or flips) for half a second the walking policy
+  takes back over, and the usual fall recovery stands it up if needed. Leaving a
+  handstand is not graceful: a get-up policy would be the fix.
+- To try another handstand checkpoint (same env, e.g. a fine-tuned run), point
+  `HANDSTAND_POLICY_PATH` in `config.py` at it.
 
 ## Tests
 

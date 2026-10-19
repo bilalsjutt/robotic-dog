@@ -1,27 +1,77 @@
 """One 50 Hz control tick: observation -> policy -> PD targets -> physics.
 
 Shared by the viewer loop and the headless tests, so both run the same code.
+
+Each trained policy is a PolicyMode: how to build its observation and how its
+action becomes PD targets. The tick asks the active mode for both, so adding a
+policy means adding a mode, not branches in the loop (PHASE6_HANDSTAND.md).
 """
+
+from dataclasses import dataclass
+from typing import Callable
 
 import mujoco
 import numpy as np
 
 from robotic_dog_assets import config, model
-from robotic_dog_assets.observation import build_observation
+from robotic_dog_assets.observation import build_handstand_observation, build_observation
+
+WALK = "walk"
+HANDSTAND = "handstand"
+
+
+def _absolute(ctrl, default_pose, action, scale):
+    """Joystick.step: targets recomputed from the default pose every step."""
+    return default_pose + action * scale
+
+
+def _incremental(ctrl, default_pose, action, scale):
+    """Handstand.step: each step nudges the existing targets (data.ctrl)."""
+    return ctrl + action * scale
+
+
+@dataclass(frozen=True)
+class PolicyMode:
+    name: str
+    policy: object | None  # Policy.act(obs) -> action; None holds the default pose.
+    observe: Callable  # (mj_model, mj_data, lagged_action, command) -> obs
+    to_ctrl: Callable  # (ctrl, default_pose, action, scale) -> new ctrl
+    action_scale: float
+    takes_command: bool
+
+
+def walk_mode(policy=None) -> PolicyMode:
+    return PolicyMode(WALK, policy, build_observation, _absolute,
+                      model.action_scale(), takes_command=True)
+
+
+def handstand_mode(policy) -> PolicyMode:
+    return PolicyMode(
+        HANDSTAND, policy,
+        lambda m, d, lagged, command: build_handstand_observation(m, d, lagged),
+        _incremental, model.action_scale(config.HANDSTAND_ENV_NAME), takes_command=False,
+    )
 
 
 class Controller:
-    def __init__(self, mj_model: mujoco.MjModel, mj_data: mujoco.MjData, policy=None):
+    def __init__(self, mj_model: mujoco.MjModel, mj_data: mujoco.MjData, policy=None,
+                 handstand_policy=None):
         self.mj_model = mj_model
         self.mj_data = mj_data
-        self.policy = policy  # None: hold the default pose.
+        self.modes = {WALK: walk_mode(policy)}
+        if handstand_policy is not None:
+            self.modes[HANDSTAND] = handstand_mode(handstand_policy)
         self.default_pose = model.default_pose(mj_model)
-        self.action_scale = model.action_scale()
         self.n_substeps = model.n_substeps()
         self.reset()
 
+    @property
+    def policy(self):
+        return self.mode.policy
+
     def reset(self) -> None:
         model.reset_to_home(self.mj_model, self.mj_data)
+        self.mode = self.modes[WALK]
         self._clear_actions()
 
     def _clear_actions(self) -> None:
@@ -29,17 +79,50 @@ class Controller:
         # training (see observation.py, "Action lag").
         self._last_action = np.zeros(self.mj_model.nu, dtype=np.float32)
         self._lagged_action = np.zeros(self.mj_model.nu, dtype=np.float32)
+        self._fallen_ticks = 0
+
+    def switch(self, name: str) -> None:
+        """Hand the robot to another policy, from whatever state it is in."""
+        self.mode = self.modes[name]
+        self._clear_actions()
+        if name == HANDSTAND:
+            # The handstand's actions are increments on data.ctrl; its training
+            # reset started them from the home pose, not the walker's last targets.
+            self.mj_data.ctrl[:] = self.default_pose
+
+    def handstand_refusal(self) -> str | None:
+        """Why the robot may not start a handstand now, or None if it may."""
+        if HANDSTAND not in self.modes:
+            return "no handstand policy loaded"
+        trunk = self.mj_data.qvel[:6]
+        if self.mj_data.sensor("upvector").data[2] < config.HANDSTAND_MIN_UPRIGHTNESS:
+            return "handstand refused: not upright"
+        if (np.linalg.norm(trunk[:3]) > config.HANDSTAND_MAX_SPEED
+                or abs(trunk[5]) > config.HANDSTAND_MAX_YAW_RATE):
+            return "handstand refused: stand still first"
+        return None
+
+    def handstand_fallen(self) -> bool:
+        """Call once per tick in handstand mode: fallen for HANDSTAND_FALLEN_DELAY."""
+        height = self.mj_data.qpos[2]
+        flipped = (self.mj_data.sensor("upvector").data[2]
+                   < config.HANDSTAND_FLIPPED_UPRIGHTNESS)
+        if height < config.HANDSTAND_FALLEN_HEIGHT or flipped:
+            self._fallen_ticks += 1
+        elif height > config.HANDSTAND_RECOVERED_HEIGHT:
+            self._fallen_ticks = 0
+        return self._fallen_ticks * model.ctrl_dt() >= config.HANDSTAND_FALLEN_DELAY
 
     def compute_ctrl(self, command: np.ndarray) -> np.ndarray:
-        """Read sensors and run the policy. Does not touch the physics."""
-        if self.policy is None:
+        """Read sensors and run the active policy. Does not touch the physics."""
+        mode = self.mode
+        if mode.policy is None:
             return self.default_pose
-        obs = build_observation(
-            self.mj_model, self.mj_data, self._lagged_action, command
-        )
-        action = self.policy.act(obs)
+        obs = mode.observe(self.mj_model, self.mj_data, self._lagged_action, command)
+        action = mode.policy.act(obs)
         self._lagged_action, self._last_action = self._last_action, action
-        return self.default_pose + action * self.action_scale
+        return mode.to_ctrl(self.mj_data.ctrl.copy(), self.default_pose, action,
+                            mode.action_scale)
 
     def apply(self, ctrl: np.ndarray) -> None:
         """Set PD targets and advance physics by one control period."""
@@ -79,6 +162,7 @@ class Controller:
         else:
             model.reset_to_home(self.mj_model, d)
         d.time = sim_time
+        self.mode = self.modes[WALK]  # Standing on four feet again.
         self._clear_actions()
 
     def overlaps_scenery(self) -> bool:

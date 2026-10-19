@@ -2,8 +2,8 @@
 
 Both produce a command (x_vel, y_vel, yaw_vel) clamped to the trained range,
 plus one-shot events ("reset", "pause", "camera", "assist", "rays", "obstacle",
-"abort", and push-to-talk: "talk_start" / "talk_end" from the pad, "talk_toggle"
-from the keyboard). If the pad is unplugged
+"abort", "handstand", and push-to-talk: "talk_start" / "talk_end" from the pad,
+"talk_toggle" from the keyboard). If the pad is unplugged
 mid-demo, input falls back to the keyboard; plugging it back in resumes it.
 """
 
@@ -48,6 +48,7 @@ class KeyboardInput:
             config.KEY_RAYS: "rays",
             config.KEY_OBSTACLE: "obstacle",
             config.KEY_TALK: "talk_toggle",
+            config.KEY_HANDSTAND: "handstand",
         }
 
     def key_callback(self, keycode: int) -> None:
@@ -88,6 +89,7 @@ class GamepadInput:
         config.BUTTON_OBSTACLE: "obstacle",
         config.BUTTON_ABORT: "abort",
         config.BUTTON_TALK: "talk_start",
+        config.BUTTON_HANDSTAND: "handstand",
     }
 
     def __init__(self, limits: np.ndarray):
