@@ -1,7 +1,7 @@
 """Operator input: gamepad (pygame) with a keyboard fallback.
 
 Both produce a command (x_vel, y_vel, yaw_vel) clamped to the trained range,
-plus one-shot events ("reset", "pause", "camera"). If the pad is unplugged
+plus one-shot events ("reset", "pause", "camera", "assist", "rays", "obstacle"). If the pad is unplugged
 mid-demo, input falls back to the keyboard; plugging it back in resumes it.
 """
 
@@ -40,6 +40,12 @@ class KeyboardInput:
             config.KEY_TURN_LEFT: (2, config.STEP_YAW_VEL),
             config.KEY_TURN_RIGHT: (2, -config.STEP_YAW_VEL),
         }
+        self._key_events = {
+            config.KEY_CAMERA: "camera",
+            config.KEY_ASSIST: "assist",
+            config.KEY_RAYS: "rays",
+            config.KEY_OBSTACLE: "obstacle",
+        }
 
     def key_callback(self, keycode: int) -> None:
         with self._lock:
@@ -53,8 +59,8 @@ class KeyboardInput:
             elif keycode == config.KEY_RESET:
                 self._command[:] = 0.0
                 self._events.append("reset")
-            elif keycode == config.KEY_CAMERA:
-                self._events.append("camera")
+            elif keycode in self._key_events:
+                self._events.append(self._key_events[keycode])
 
     def stop(self) -> None:
         with self._lock:
@@ -73,6 +79,9 @@ class GamepadInput:
         config.BUTTON_RESET: "reset",
         config.BUTTON_PAUSE: "pause",
         config.BUTTON_CAMERA: "camera",
+        config.BUTTON_ASSIST: "assist",
+        config.BUTTON_RAYS: "rays",
+        config.BUTTON_OBSTACLE: "obstacle",
     }
 
     def __init__(self, limits: np.ndarray):

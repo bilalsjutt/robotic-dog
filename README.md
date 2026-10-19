@@ -33,6 +33,9 @@ Close the window or press Ctrl+C in the terminal to quit.
 | Reset robot | Back | Delete |
 | Pause | Start | — |
 | Switch camera | Y | Insert |
+| Obstacle assist on / off | A | F8 |
+| Ray drawing on / off | X | F9 |
+| Drop / remove a test box | B | F10 |
 
 If the pad is unplugged mid-demo the robot stops and the keyboard takes over;
 plugging the pad back in resumes it. Letter and digit keys are left alone: the
@@ -53,6 +56,21 @@ and that is expected. A gentle bump stalls it; ramming a wall at full speed can
 tip it over. If it falls, it lies on the floor and after 1.5 s stands back up
 where it fell (the policy cannot get up by itself). Back (or Delete) sends it
 back to the start in Room A at any time.
+
+## Ray sensing and obstacle assist
+
+The robot casts a fan of 24 level rays (±120°, 3 m range) from its trunk each
+tick, drawn in the viewer: green when nothing is hit, yellow to red as a hit
+gets closer. With the assist on, the operator's command is adjusted before it
+reaches the policy: motion towards a close obstacle is slowed to a stop, the
+robot slides along walls it is driven into at an angle, and it turns towards
+the open side when pushed head-on. Walls alongside the robot do not slow it, so
+it still goes through the doorway. The fan does not look behind the robot, so
+reversing is not protected. `--assist-strength 0.5` (gentle) to `2` (strong).
+
+The sensors never enter the policy's observation; they only change the three
+command numbers (forward, sideways, turn). Learned locomotion at the bottom,
+classical sensing and control above it.
 
 ## Tests
 

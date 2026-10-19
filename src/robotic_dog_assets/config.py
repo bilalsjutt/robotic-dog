@@ -26,6 +26,15 @@ DOWN_UPRIGHTNESS = 0.5  # Trunk z-axis . world up below this (tilted > 60 deg).
 DOWN_HEIGHT = 0.15  # Or trunk lower than this (m); it walks at ~0.28.
 STAND_UP_DELAY = 1.5  # Seconds down before standing up.
 
+# --- Ray sensing and obstacle assist (PHASES.md, Phase 3) -------------------------
+RAY_COUNT = 24
+RAY_FAN_DEG = 120.0  # Rays span +/- this many degrees around the heading.
+RAY_RANGE = 3.0  # Metres; "nothing hit" reads as this.
+
+ASSIST_STRENGTH = 1.0  # Scales the assist's distances and gains; 0.5 gentle, 2 strong.
+ASSIST_ON_AT_START = True
+RAYS_ON_AT_START = True
+
 # --- Gamepad -----------------------------------------------------------------
 # pygame indices for an Xbox 360 pad (xpad driver, standard SDL layout):
 #   axes:    0 LX, 1 LY, 2 LT, 3 RX, 4 RY, 5 RT   (triggers rest at -1)
@@ -45,6 +54,9 @@ INVERT_YAW_VEL = True
 BUTTON_RESET = 6  # Back
 BUTTON_PAUSE = 7  # Start
 BUTTON_CAMERA = 3  # Y: cycle tracking / overhead / corner / free camera
+BUTTON_ASSIST = 0  # A: obstacle assist on/off
+BUTTON_RAYS = 2  # X: ray drawing on/off
+BUTTON_OBSTACLE = 1  # B: drop / remove a box in front of the robot
 # No quit button: an accidental press would end the demo. Close the window.
 
 # Pads drift at rest; without a deadzone the robot creeps on its own.
@@ -63,6 +75,10 @@ KEY_STRAFE_RIGHT = 269  # End
 KEY_STOP = 257  # Enter
 KEY_RESET = 261  # Delete
 KEY_CAMERA = 260  # Insert
+# F1-F5 toggle viewer panels; F8-F10 are free (laptops may need Fn).
+KEY_ASSIST = 297  # F8
+KEY_RAYS = 298  # F9
+KEY_OBSTACLE = 299  # F10
 STEP_X_VEL = 0.25
 STEP_Y_VEL = 0.2
 STEP_YAW_VEL = 0.3

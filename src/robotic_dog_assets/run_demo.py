@@ -23,15 +23,21 @@ from robotic_dog_assets.camera import (  # noqa: E402
     camera_names,
     set_camera,
 )
+from robotic_dog_assets.assist import Assist  # noqa: E402
 from robotic_dog_assets.controller import Controller  # noqa: E402
 from robotic_dog_assets.gamepad import OperatorInput  # noqa: E402
+from robotic_dog_assets.sensors import RangeSensor  # noqa: E402
 
 HELP_TEXT = (
-    "Gamepad: left stick move/strafe, right stick turn, Y camera, Back reset, "
-    "Start pause\n"
+    "Gamepad: left stick move/strafe, right stick turn, A assist, X rays, B box, "
+    "Y camera, Back reset, Start pause\n"
     "Keyboard: arrows move/turn, Home/End strafe, Enter stop, Delete reset, "
-    "Insert camera"
+    "Insert camera, F8 assist, F9 rays, F10 box"
 )
+
+
+def on_off(flag: bool) -> str:
+    return "ON" if flag else "off"
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -53,6 +59,12 @@ def parse_args(argv=None) -> argparse.Namespace:
         "--no-gamepad", action="store_true", help="keyboard input only"
     )
     parser.add_argument(
+        "--assist-strength",
+        type=float,
+        default=config.ASSIST_STRENGTH,
+        help="obstacle assist strength: 0.5 gentle, 1 default, 2 strong",
+    )
+    parser.add_argument(
         "--no-policy",
         action="store_true",
         help="hold the default pose instead of running the policy (debugging)",
@@ -65,16 +77,30 @@ def clamp_command(command: np.ndarray) -> np.ndarray:
     return np.clip(command, -limits, limits).astype(np.float32)
 
 
-def overlay(source: str, command: np.ndarray, paused: bool, camera: str, down: bool):
+def overlay(
+    source: str,
+    command: np.ndarray,
+    paused: bool,
+    camera: str,
+    down: bool,
+    assist_on: bool,
+    rays_on: bool,
+    ahead: float,
+):
+    """command is what the policy receives, i.e. after the assist."""
     status = "PAUSED" if paused else "FELL: standing up..." if down else source
-    text = (
-        f"forward  {command[0]:+.2f} m/s\n"
-        f"sideways {command[1]:+.2f} m/s\n"
-        f"turn     {command[2]:+.2f} rad/s"
+    ahead_text = f"{ahead:.2f} m" if ahead < config.RAY_RANGE - 0.5 else "clear"
+    labels = "input\nforward\nsideways\nturn\ncamera\nassist\nrays\nahead"
+    values = (
+        f"{status}\n"
+        f"{command[0]:+.2f} m/s\n"
+        f"{command[1]:+.2f} m/s\n"
+        f"{command[2]:+.2f} rad/s\n"
+        f"{camera}\n{on_off(assist_on)}\n{on_off(rays_on)}\n{ahead_text}"
     )
     return [
         (mujoco.mjtFontScale.mjFONTSCALE_200, mujoco.mjtGridPos.mjGRID_TOPLEFT,
-         "input\n\n\n\ncamera", f"{status}\n{text}\n{camera}"),
+         labels, values),
         (mujoco.mjtFontScale.mjFONTSCALE_100, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
          HELP_TEXT, None),
     ]
@@ -106,6 +132,10 @@ def main(argv=None) -> None:
     print(f"input: {'fixed ' + str(fixed_command) if fixed_command is not None else operator.source}")
     ctrl_dt = model.ctrl_dt()
 
+    sensor = RangeSensor(mj_model, mj_data)
+    assist = Assist(sensor.angles, model.command_limits(), args.assist_strength)
+    assist_on, rays_on = config.ASSIST_ON_AT_START, config.RAYS_ON_AT_START
+    ahead = config.RAY_RANGE
     cameras = camera_names(mj_model)
     camera_guard = CameraGuard(mj_model, mj_data)
     stand_up_ticks = round(config.STAND_UP_DELAY / model.ctrl_dt())
@@ -131,14 +161,32 @@ def main(argv=None) -> None:
                 command = command.astype(np.float32)
                 if "pause" in events:
                     paused = not paused
+                if "assist" in events:
+                    assist_on = not assist_on
+                    assist.reset()
+                if "rays" in events:
+                    rays_on = not rays_on
 
                 with viewer.lock():
                     if "camera" in events:
                         camera = (camera + 1) % len(cameras)
                         set_camera(viewer.cam, mj_model, cameras[camera])
+                    if "obstacle" in events and scene.has_obstacle(mj_model):
+                        scene.toggle_obstacle(mj_model, mj_data)
+                        # Positions only (no sensors), so the box shows up and
+                        # is seen by the rays even while paused.
+                        mujoco.mj_kinematics(mj_model, mj_data)
                     if "reset" in events:
                         controller.reset()
+                        assist.reset()
                         down_ticks = 0
+                    distances = sensor.read()
+                    ahead = assist.front_clearance(distances)
+                    if assist_on:
+                        command = assist.adjust(command, distances)
+                    viewer.user_scn.ngeom = 0
+                    if rays_on:
+                        sensor.draw(viewer.user_scn)
                     if not paused:
                         ctrl = controller.compute_ctrl(command)
                         controller.apply(ctrl)
@@ -153,6 +201,9 @@ def main(argv=None) -> None:
                     paused,
                     cameras[camera],
                     down_ticks > 0,
+                    assist_on,
+                    rays_on,
+                    ahead,
                 ))
                 viewer.sync()
 

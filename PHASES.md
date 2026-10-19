@@ -116,6 +116,25 @@ budget tuning time for it.
 - HUD must show assist state, ray drawing state, and the current minimum forward
   distance in metres.
 
+## 3.x Implementation notes (added while building)
+
+- Rays start at the trunk body origin, level, rotated by heading only;
+  `mj_multiRay` with a geom-group mask selecting group 1, where `scene.py` now puts
+  walls and furniture. ~25 µs for 24 rays, so they run every tick.
+- The assist does not use a single forward-cone minimum. Instead it caps the
+  component of the commanded velocity towards *each* ray, by that ray's clearance
+  (ray distance minus the body's extent in that direction). Walls parallel to the
+  motion therefore cost nothing (doorway passes), and driving into a wall at an
+  angle leaves the tangential part, which is the slide. Repulsion only from rays
+  under 0.25 m clearance; yaw towards the open side when forward is being blocked.
+- The fan sees ±120°, not behind. Found in testing: repulsion off a sofa ahead-left
+  backed the robot blindly into the wall behind it, so the assist never adds
+  backward motion the operator did not ask for. Reversing is unprotected.
+- Toggles: A assist, X rays, B drops/removes a spare box 1.3 m ahead (a static
+  geom kept under the floor; moving it changes no state layout). Keyboard F8/F9/F10.
+- Tuned values: stop at 0.15 m clearance (~0.47 m from the trunk centre), start
+  slowing at 0.8 m, output low-passed with factor 0.15 per tick.
+
 ## 3.5 Definition of done
 
 - Rays are visible and clearly track the robot as it turns.

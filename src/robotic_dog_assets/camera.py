@@ -16,9 +16,9 @@ TRACKING_DISTANCE = 2.5
 # 30 degrees down puts the camera ~1.5 m up, above the 1.2 m walls.
 TRACKING_ELEVATION = -30.0
 
-# Only geom group 0 blocks the camera: floor, walls, furniture. The robot's
+# Only geom groups 0 (floor) and 1 (walls, furniture) block the camera. The robot's
 # own geoms are in groups 2 (visual) and 3 (collision).
-_BLOCKING_GROUPS = np.array([1, 0, 0, 0, 0, 0], dtype=np.uint8)
+_BLOCKING_GROUPS = np.array([1, 1, 0, 0, 0, 0], dtype=np.uint8)
 
 
 def camera_names(mj_model: mujoco.MjModel) -> list[str]:

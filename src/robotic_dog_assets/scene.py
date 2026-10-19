@@ -34,6 +34,16 @@ ROBOT_CONAFFINITY = 1  # Matches the floor's contype: lie on it when fallen.
 WALL_CONTYPE = 1
 WALL_CONAFFINITY = 2
 _COLLISION_GROUP = 3  # Robot collision geoms; visual meshes are group 2.
+# Walls and furniture get their own geom group, so ray casts (sensors.py) can
+# select the apartment and nothing else: not the robot, not the floor (group 0).
+SCENERY_GROUP = 1  # Visible by default in the viewer.
+SCENERY_MASK = np.eye(6, dtype=np.uint8)[SCENERY_GROUP]
+
+# A spare box, hidden under the floor, that the operator can drop in front of
+# the robot at runtime: an obstacle no configuration knows about.
+OBSTACLE = "obstacle"
+OBSTACLE_SIZE = np.array([0.5, 0.5, 0.6])
+_OBSTACLE_HIDDEN = np.array([0.0, 0.0, -5.0])
 
 
 def _training_spec() -> mujoco.MjSpec:
@@ -68,6 +78,7 @@ def _add_static_box(spec, name, center, half_size, rgba) -> None:
         rgba=rgba,
         contype=WALL_CONTYPE,
         conaffinity=WALL_CONAFFINITY,
+        group=SCENERY_GROUP,
     )
 
 
@@ -147,12 +158,43 @@ def build_apartment(layout: dict | None = None) -> mujoco.MjModel:
     _enable_body_collisions(spec)
     _add_walls(spec, layout)
     _add_furniture(spec, layout)
+    _add_static_box(
+        spec, OBSTACLE, _OBSTACLE_HIDDEN, OBSTACLE_SIZE / 2, [0.55, 0.3, 0.65, 1]
+    )
     _add_cameras(spec, layout)
     _set_floor_colour(spec, layout)
     _move_start(spec, layout)
     mj_model = spec.compile()
     model.apply_training_edits(mj_model)
     return mj_model
+
+
+def has_obstacle(mj_model: mujoco.MjModel) -> bool:
+    return mujoco.mj_name2id(mj_model, mujoco.mjtObj.mjOBJ_GEOM, OBSTACLE) >= 0
+
+
+def obstacle_placed(mj_model: mujoco.MjModel) -> bool:
+    return mj_model.geom(OBSTACLE).pos[2] > 0
+
+
+def toggle_obstacle(
+    mj_model: mujoco.MjModel, mj_data: mujoco.MjData, distance: float = 1.3
+) -> bool:
+    """Drop the spare box `distance` m ahead of the robot, or hide it again.
+
+    Static world geom: moving it changes no state layout. geom_xpos picks up the
+    new position on the next mj_step / mj_forward. Returns True if now placed.
+    """
+    geom = mj_model.geom(OBSTACLE)
+    if obstacle_placed(mj_model):
+        geom.pos[:] = _OBSTACLE_HIDDEN
+        return False
+    trunk = mj_data.body("trunk")
+    heading = trunk.xmat.reshape(3, 3)[:2, 0]
+    heading = heading / np.linalg.norm(heading)
+    geom.pos[:2] = trunk.xpos[:2] + distance * heading
+    geom.pos[2] = OBSTACLE_SIZE[2] / 2
+    return True
 
 
 SCENES = {
