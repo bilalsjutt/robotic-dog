@@ -154,12 +154,42 @@ when the operator says so.
 - Overhead camera plus one fixed camera per room.
 - Shadow size and texture sizes tuned to hold 50 Hz.
 
+#### Stage 4 notes
+
+- Rays, the map and the camera guard already used the house's collision hulls
+  (`SCENERY_MASK`, groups 1 and 4) from Stage 1.
+- `house_places.py` also writes the cameras into `assets/house.json`: an
+  overhead camera sized to the whole house, and one view per room, chosen from
+  the room's corners and wall midpoints by a ray fan (longest clear view).
+- Room views are free-camera presets (`camera.apply_view`), not model cameras:
+  fixed cameras inside the house caused 1 s rendering stalls in the passive
+  viewer. Insert / Y cycles tracking > overhead > rooms > free.
+- 1 s of rendering before the control loop starts, so the first texture upload
+  (~100 MB) doesn't stall the first ticks. The loop-rate line now also reports
+  late ticks and the slowest tick.
+- Shadow map stays at `config.SHADOW_SIZE` = 2048 with the house's own lights
+  not casting shadows (Stage 1); textures are unchanged. Not yet confirmed
+  live: the only live run so far lasted 51 ticks (48.4 Hz, mostly start-up),
+  so 50 Hz in the house is still the operator's run to check.
+
 ### Stage 5 — Tests and live check
 
 - Existing tests run against the house: places fit the robot, every place
   reaches every other, room-to-room drives without contact, the runtime box is
   avoided, unknown places are rejected.
 - Live run: spoken "go to the bedroom, then come back" at 50 Hz.
+
+#### Stage 5 notes
+
+- Already covered by Stages 2-3: places fit the robot at any heading, every
+  place reaches every other, room-to-room and furniture drives without contact.
+- Added: the runtime box dropped on two house routes (home > kitchen, home >
+  bedroom) is driven around with no contact; unknown places (`garage`, and the
+  apartment's `sofa`) are rejected with the list of house places; "go to the
+  bedroom, then come back" runs end to end through the task queue (both legs,
+  no contact, back within the arrive radius).
+- Live spoken check is the operator's: `uv run robodog --scene house`, hold RB,
+  say "go to the bedroom, then come back", read the loop-rate line on exit.
 
 ## Risks
 

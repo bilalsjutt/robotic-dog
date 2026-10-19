@@ -338,3 +338,78 @@ def test_room_views_are_free_camera_presets(house):
         assert cam.type == mujoco.mjtCamera.mjCAMERA_FREE
         np.testing.assert_allclose(cam.lookat + cam.distance * camera_offset(cam), view["pos"],
                                    atol=1e-9)
+
+
+# --- Runtime box and unknown places (Stage 5) ------------------------------------------
+
+
+@pytest.mark.parametrize("goal, along", [("kitchen", 1.8), ("bedroom", 2.0)])
+def test_avoids_runtime_box_on_route(rig, goal, along):
+    """The box no map knows about, dropped on the planned route `along` m in."""
+    controller, sensor, assist = rig
+    m, d = controller.mj_model, controller.mj_data
+    nav = navigation.Navigator(m, HOUSE_PLACES, rooms=HOUSE_ROOMS)
+    controller.reset()
+    assist.reset()
+    nav.go_to(goal, d)
+    path = np.asarray(nav.path)
+    travelled = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))])
+    box = [np.interp(along, travelled, path[:, i]) for i in (0, 1)]
+    hidden = m.geom(scene.OBSTACLE).pos.copy()
+    m.geom(scene.OBSTACLE).pos[:] = [*box, scene.OBSTACLE_SIZE[2] / 2]
+    mujoco.mj_kinematics(m, d)
+    try:
+        contacts = 0
+        for _ in range(int(40 / model.ctrl_dt())):
+            distances = sensor.read()
+            auto = nav.update(d, sensor.hit_points(navigation.SENSED_RANGE))
+            command = assist.adjust(auto if auto is not None else np.zeros(3), distances)
+            controller.apply(controller.compute_ctrl(command))
+            assert not controller.is_down()
+            contacts += _body_contacts(m, d) > 0
+            if not nav.active:
+                break
+        assert nav.status.state == "arrived", nav.status.message
+        assert contacts == 0
+    finally:
+        m.geom(scene.OBSTACLE).pos[:] = hidden
+
+
+def test_unknown_place_is_rejected(house):
+    nav = navigation.Navigator(house, HOUSE_PLACES, rooms=HOUSE_ROOMS)
+    d = mujoco.MjData(house)
+    model.reset_to_home(house, d)
+    for name in ("garage", "sofa"):  # sofa is an apartment place, not a house one.
+        reply = nav.go_to(name, d)
+        assert reply.startswith("unknown place") and "bedroom" in reply, name
+        assert not nav.active
+
+
+def test_go_to_the_bedroom_and_come_back_drives_both_legs(rig):
+    """The Stage 5 instruction end to end (minus speech): plan, both legs, no contact."""
+    from robotic_dog_assets.language import keyword_plan
+    from robotic_dog_assets.tasks import TaskQueue
+
+    controller, sensor, assist = rig
+    m, d = controller.mj_model, controller.mj_data
+    nav = navigation.Navigator(m, HOUSE_PLACES, rooms=HOUSE_ROOMS)
+    tasks = TaskQueue(nav)
+    controller.reset()
+    assist.reset()
+    tasks.load(keyword_plan("go to the bedroom, then come back", list(HOUSE_PLACES), "home"))
+    reached, contacts = [], 0
+    for _ in range(int(60 / model.ctrl_dt())):
+        tasks.update(d)
+        if not tasks.busy and not nav.active:
+            break
+        distances = sensor.read()
+        auto = nav.update(d, sensor.hit_points(navigation.SENSED_RANGE))
+        if nav.status.state == "arrived":  # Before the queue starts the next leg.
+            reached.append(nav.status.goal)
+        command = assist.adjust(auto if auto is not None else np.zeros(3), distances)
+        controller.apply(controller.compute_ctrl(command))
+        assert not controller.is_down()
+        contacts += _body_contacts(m, d) > 0
+    assert reached == ["bedroom", "home"], nav.status.message
+    assert contacts == 0
+    assert np.linalg.norm(d.qpos[:2] - HOUSE_PLACES["home"]) <= navigation.ARRIVE_RADIUS
