@@ -252,7 +252,10 @@ def main(argv=None) -> None:
     loop_times = []
     try:
         with mujoco.viewer.launch_passive(
-            mj_model, mj_data, key_callback=operator.keyboard.key_callback
+            mj_model, mj_data, key_callback=operator.keyboard.key_callback,
+            # Hide the viewer's side panels so the scene fills the window
+            # (Tab / Shift+Tab still bring them back).
+            show_left_ui=False, show_right_ui=False,
         ) as viewer:
             with viewer.lock():
                 viewer.cam.distance = TRACKING_DISTANCE
