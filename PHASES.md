@@ -214,6 +214,23 @@ architecture and is worth naming as such in the README.
   mechanism as the rays. Seeing the route appear is most of what makes this legible to
   an audience.
 
+## 4.x Implementation notes (added while building)
+
+- `navigation.py`: `OccupancyGrid` (scenery group geoms, the runtime box
+  deliberately excluded), `Planner` (scipy csgraph Dijkstra from the goal over an
+  8-connected grid with a clearance cost; a new goal costs ~1 ms, a path from the
+  current position ~3 ms, so it re-extracts every second without a hitch),
+  `pursue` (pure pursuit), `Navigator` (state machine, stuck/timeout, replans).
+- Places live in `assets/apartment.json` under `places` (the apartment has a
+  living room and a kitchen, no bedroom): home, living_room, sofa, shelf, door,
+  kitchen, armchair. Each is tested to fit the robot at any heading.
+- Stuck replans add the rays' hits (within 2 m) to the map, so an unmapped
+  obstacle that blocks the route is planned around, and a fully blocked doorway
+  ends in "no route ... way is blocked" rather than pushing forever.
+- `textinput.py` reads the terminal on a daemon thread into a queue; the loop
+  drains it each tick. Disabled when stdin is not a terminal.
+- Override: any non-zero stick/key command or LB / Enter cancels the goal.
+
 ## 4.5 Definition of done
 
 - `go to kitchen` typed while the demo runs makes the robot plan, drive through the

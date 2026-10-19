@@ -64,6 +64,12 @@ class RangeSensor:
         self.distances = np.where(hit, self._dist, self.max_range)
         return self.distances
 
+    def hit_points(self, within: float | None = None) -> np.ndarray:
+        """World x-y of the last read's hits (optionally only those nearer than within)."""
+        limit = self.max_range if within is None else min(within, self.max_range)
+        near = self.distances < limit
+        return self.origin[:2] + self.distances[near, None] * self._dirs[near, :2]
+
     def draw(self, scn: mujoco.MjvScene) -> None:
         """Append one line per ray to a viewer scene (e.g. viewer.user_scn)."""
         for direction, distance in zip(self._dirs, self.distances):

@@ -36,6 +36,7 @@ Close the window or press Ctrl+C in the terminal to quit.
 | Obstacle assist on / off | A | F8 |
 | Ray drawing on / off | X | F9 |
 | Drop / remove a test box | B | F10 |
+| Cancel navigation goal | LB | Enter |
 
 If the pad is unplugged mid-demo the robot stops and the keyboard takes over;
 plugging the pad back in resumes it. Letter and digit keys are left alone: the
@@ -71,6 +72,43 @@ reversing is not protected. `--assist-strength 0.5` (gentle) to `2` (strong).
 The sensors never enter the policy's observation; they only change the three
 command numbers (forward, sideways, turn). Learned locomotion at the bottom,
 classical sensing and control above it.
+
+## Autonomous navigation
+
+In the apartment, type commands into the terminal the demo was started from
+(click the terminal first; the viewer window keeps keyboard focus otherwise):
+
+```
+go to kitchen      # also: living_room, sofa, shelf, door, armchair, home
+where am i
+list places
+stop
+```
+
+The robot plans a route, draws it on the floor in blue with a ring at the goal,
+and walks there with no stick input. Any stick or arrow-key movement takes over
+immediately; LB (or Enter) cancels the goal. The HUD shows the goal, the
+navigator's state and the distance left. Places are in `assets/apartment.json`.
+
+How it works, honestly:
+
+- **Localisation is ground truth from the simulator** (the free joint's x, y
+  and heading). A real robot would estimate this with odometry, an IMU or SLAM,
+  and it would drift.
+- **Global planning:** a 5 cm occupancy grid built from the apartment's walls
+  and furniture, inflated by 0.25 m for the robot's width, with Dijkstra run
+  outward from the goal (a wavefront). Cells near obstacles cost extra so routes
+  stay central; the route is then simplified to a few waypoints.
+- **Path following:** pure pursuit (turn first, then walk; slow into the goal;
+  arrive within 0.3 m).
+- **Local avoidance:** the Phase 3 ray assist stays on underneath, so obstacles
+  that are not in the map (the B box) are still avoided. If the robot makes no
+  progress for 3 s it adds what its rays see to the map and replans; after two
+  failed replans, or 60 s, it gives up and says why.
+
+Global plan plus local reactive avoidance is the standard split in mobile
+robotics. Learned locomotion at the bottom, classical perception and planning
+above it.
 
 ## Tests
 

@@ -57,6 +57,7 @@ BUTTON_CAMERA = 3  # Y: cycle tracking / overhead / corner / free camera
 BUTTON_ASSIST = 0  # A: obstacle assist on/off
 BUTTON_RAYS = 2  # X: ray drawing on/off
 BUTTON_OBSTACLE = 1  # B: drop / remove a box in front of the robot
+BUTTON_ABORT = 4  # LB: cancel the current navigation goal
 # No quit button: an accidental press would end the demo. Close the window.
 
 # Pads drift at rest; without a deadzone the robot creeps on its own.
@@ -72,7 +73,7 @@ KEY_TURN_LEFT = 263  # Left arrow
 KEY_TURN_RIGHT = 262  # Right arrow
 KEY_STRAFE_LEFT = 268  # Home
 KEY_STRAFE_RIGHT = 269  # End
-KEY_STOP = 257  # Enter
+KEY_STOP = 257  # Enter (also cancels a navigation goal)
 KEY_RESET = 261  # Delete
 KEY_CAMERA = 260  # Insert
 # F1-F5 toggle viewer panels; F8-F10 are free (laptops may need Fn).

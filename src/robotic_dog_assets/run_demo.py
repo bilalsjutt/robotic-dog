@@ -26,14 +26,43 @@ from robotic_dog_assets.camera import (  # noqa: E402
 from robotic_dog_assets.assist import Assist  # noqa: E402
 from robotic_dog_assets.controller import Controller  # noqa: E402
 from robotic_dog_assets.gamepad import OperatorInput  # noqa: E402
+from robotic_dog_assets.navigation import (  # noqa: E402
+    SENSED_RANGE,
+    Navigator,
+    draw_route,
+    overrides,
+)
 from robotic_dog_assets.sensors import RangeSensor  # noqa: E402
+from robotic_dog_assets.textinput import HELP as TEXT_HELP  # noqa: E402
+from robotic_dog_assets.textinput import TextCommands  # noqa: E402
 
 HELP_TEXT = (
     "Gamepad: left stick move/strafe, right stick turn, A assist, X rays, B box, "
-    "Y camera, Back reset, Start pause\n"
+    "Y camera, LB cancel goal, Back reset, Start pause\n"
     "Keyboard: arrows move/turn, Home/End strafe, Enter stop, Delete reset, "
-    "Insert camera, F8 assist, F9 rays, F10 box"
+    "Insert camera, F8 assist, F9 rays, F10 box\n"
+    "Terminal: go to <place>, stop, where am i, list places"
 )
+
+
+def handle_text(command, navigator, mj_data, operator) -> str:
+    """Run one typed command; returns the reply for the terminal and HUD."""
+    verb, arg = command
+    if verb == "help":
+        return TEXT_HELP
+    if navigator is None:
+        return "navigation needs a map: run with --scene apartment"
+    if verb == "goto":
+        operator.keyboard.stop()  # A stale key latch would count as an override.
+        return navigator.go_to(arg, mj_data)
+    if verb == "stop":
+        operator.keyboard.stop()
+        return navigator.cancel("stopped")
+    if verb == "where":
+        return navigator.where(mj_data)
+    if verb == "list":
+        return "places: " + ", ".join(navigator.places)
+    return f"unknown command '{arg}'. {TEXT_HELP}"
 
 
 def on_off(flag: bool) -> str:
@@ -86,6 +115,8 @@ def overlay(
     assist_on: bool,
     rays_on: bool,
     ahead: float,
+    nav_status=None,
+    message: str = "",
 ):
     """command is what the policy receives, i.e. after the assist."""
     status = "PAUSED" if paused else "FELL: standing up..." if down else source
@@ -98,12 +129,23 @@ def overlay(
         f"{command[2]:+.2f} rad/s\n"
         f"{camera}\n{on_off(assist_on)}\n{on_off(rays_on)}\n{ahead_text}"
     )
-    return [
+    if nav_status is not None:
+        labels += "\ngoal\nnav"
+        remaining = (
+            f" {nav_status.remaining:.1f} m"
+            if nav_status.state in ("driving", "stuck") else ""
+        )
+        values += f"\n{nav_status.goal or '-'}\n{nav_status.state}{remaining}"
+    texts = [
         (mujoco.mjtFontScale.mjFONTSCALE_200, mujoco.mjtGridPos.mjGRID_TOPLEFT,
          labels, values),
         (mujoco.mjtFontScale.mjFONTSCALE_100, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
          HELP_TEXT, None),
     ]
+    if message:
+        texts.append((mujoco.mjtFontScale.mjFONTSCALE_150,
+                      mujoco.mjtGridPos.mjGRID_TOPRIGHT, message, None))
+    return texts
 
 
 def main(argv=None) -> None:
@@ -136,6 +178,11 @@ def main(argv=None) -> None:
     assist = Assist(sensor.angles, model.command_limits(), args.assist_strength)
     assist_on, rays_on = config.ASSIST_ON_AT_START, config.RAYS_ON_AT_START
     ahead = config.RAY_RANGE
+    navigator = Navigator(mj_model) if args.scene == "apartment" else None
+    text = TextCommands()
+    if text.enabled:
+        print(f"type in this terminal while the demo runs. {TEXT_HELP}")
+    message = ""
     cameras = camera_names(mj_model)
     camera_guard = CameraGuard(mj_model, mj_data)
     stand_up_ticks = round(config.STAND_UP_DELAY / model.ctrl_dt())
@@ -166,6 +213,7 @@ def main(argv=None) -> None:
                     assist.reset()
                 if "rays" in events:
                     rays_on = not rays_on
+                manual = command
 
                 with viewer.lock():
                     if "camera" in events:
@@ -180,13 +228,33 @@ def main(argv=None) -> None:
                         controller.reset()
                         assist.reset()
                         down_ticks = 0
+                        if navigator is not None:
+                            message = navigator.cancel("reset")
+                    for typed in text.poll():
+                        message = handle_text(typed, navigator, mj_data, operator)
+                        print(message)
+                    if navigator is not None and navigator.active and overrides(
+                        manual, events
+                    ):
+                        message = navigator.cancel("manual override")
+                        print(message)
                     distances = sensor.read()
                     ahead = assist.front_clearance(distances)
+                    if navigator is not None and not paused:
+                        was = navigator.status.state
+                        auto = navigator.update(mj_data, sensor.hit_points(SENSED_RANGE))
+                        if auto is not None:
+                            command = auto.astype(np.float32)
+                        if navigator.status.state != was and navigator.status.message:
+                            message = navigator.status.message
+                            print(message)
                     if assist_on:
                         command = assist.adjust(command, distances)
                     viewer.user_scn.ngeom = 0
                     if rays_on:
                         sensor.draw(viewer.user_scn)
+                    if navigator is not None and navigator.active:
+                        draw_route(viewer.user_scn, navigator.path, navigator.goal_xy)
                     if not paused:
                         ctrl = controller.compute_ctrl(command)
                         controller.apply(ctrl)
@@ -196,7 +264,9 @@ def main(argv=None) -> None:
                             down_ticks = 0
                     camera_guard.update(viewer.cam)
                 viewer.set_texts(overlay(
-                    "fixed command" if fixed_command is not None else operator.source,
+                    "autopilot" if navigator is not None and navigator.active
+                    else "fixed command" if fixed_command is not None
+                    else operator.source,
                     command,
                     paused,
                     cameras[camera],
@@ -204,6 +274,8 @@ def main(argv=None) -> None:
                     assist_on,
                     rays_on,
                     ahead,
+                    navigator.status if navigator is not None else None,
+                    message,
                 ))
                 viewer.sync()
 

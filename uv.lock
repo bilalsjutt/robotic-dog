@@ -1623,6 +1623,7 @@ dependencies = [
     { name = "mujoco" },
     { name = "playground" },
     { name = "pygame" },
+    { name = "scipy" },
 ]
 
 [package.dev-dependencies]
@@ -1637,6 +1638,7 @@ requires-dist = [
     { name = "mujoco", specifier = ">=3.16.0" },
     { name = "playground", specifier = ">=0.2.0" },
     { name = "pygame", specifier = ">=2.6.1" },
+    { name = "scipy", specifier = ">=1.18.1" },
 ]
 
 [package.metadata.requires-dev]
