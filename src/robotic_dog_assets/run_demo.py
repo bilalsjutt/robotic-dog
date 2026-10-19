@@ -16,6 +16,13 @@ import mujoco.viewer  # noqa: E402
 import numpy as np  # noqa: E402
 
 from robotic_dog_assets import config, model, scene  # noqa: E402
+from robotic_dog_assets.camera import (  # noqa: E402
+    TRACKING_DISTANCE,
+    TRACKING_ELEVATION,
+    CameraGuard,
+    camera_names,
+    set_camera,
+)
 from robotic_dog_assets.controller import Controller  # noqa: E402
 from robotic_dog_assets.gamepad import OperatorInput  # noqa: E402
 
@@ -25,8 +32,6 @@ HELP_TEXT = (
     "Keyboard: arrows move/turn, Home/End strafe, Enter stop, Delete reset, "
     "Insert camera"
 )
-# Scene cameras, in cycling order, used when the model has them.
-FIXED_CAMERAS = ("overhead", "corner")
 
 
 def parse_args(argv=None) -> argparse.Namespace:
@@ -58,27 +63,6 @@ def parse_args(argv=None) -> argparse.Namespace:
 def clamp_command(command: np.ndarray) -> np.ndarray:
     limits = model.command_limits()
     return np.clip(command, -limits, limits).astype(np.float32)
-
-
-def camera_names(mj_model: mujoco.MjModel) -> list[str]:
-    fixed = [
-        name for name in FIXED_CAMERAS
-        if mujoco.mj_name2id(mj_model, mujoco.mjtObj.mjOBJ_CAMERA, name) >= 0
-    ]
-    return ["tracking", *fixed, "free"]
-
-
-def set_camera(viewer, mj_model: mujoco.MjModel, name: str) -> None:
-    """Call inside viewer.lock()."""
-    cam = viewer.cam
-    if name == "tracking":
-        cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
-        cam.trackbodyid = mj_model.body("trunk").id
-    elif name == "free":
-        cam.type = mujoco.mjtCamera.mjCAMERA_FREE
-    else:
-        cam.type = mujoco.mjtCamera.mjCAMERA_FIXED
-        cam.fixedcamid = mj_model.camera(name).id
 
 
 def overlay(source: str, command: np.ndarray, paused: bool, camera: str):
@@ -123,6 +107,7 @@ def main(argv=None) -> None:
     ctrl_dt = model.ctrl_dt()
 
     cameras = camera_names(mj_model)
+    camera_guard = CameraGuard(mj_model, mj_data)
     camera = 0
     paused = False
     loop_times = []
@@ -131,8 +116,9 @@ def main(argv=None) -> None:
             mj_model, mj_data, key_callback=operator.keyboard.key_callback
         ) as viewer:
             with viewer.lock():
-                viewer.cam.distance, viewer.cam.elevation = 2.5, -20.0
-                set_camera(viewer, mj_model, cameras[camera])
+                viewer.cam.distance = TRACKING_DISTANCE
+                viewer.cam.elevation = TRACKING_ELEVATION
+                set_camera(viewer.cam, mj_model, cameras[camera])
             next_tick = time.perf_counter()
             while viewer.is_running():
                 tick_start = time.perf_counter()
@@ -147,12 +133,13 @@ def main(argv=None) -> None:
                 with viewer.lock():
                     if "camera" in events:
                         camera = (camera + 1) % len(cameras)
-                        set_camera(viewer, mj_model, cameras[camera])
+                        set_camera(viewer.cam, mj_model, cameras[camera])
                     if "reset" in events:
                         controller.reset()
                     if not paused:
                         ctrl = controller.compute_ctrl(command)
                         controller.apply(ctrl)
+                    camera_guard.update(viewer.cam)
                 viewer.set_texts(overlay(
                     "fixed command" if fixed_command is not None else operator.source,
                     command,

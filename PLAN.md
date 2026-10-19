@@ -420,7 +420,10 @@ pressing 2 hides the robot's visual meshes. The MuJoCo viewer also cycles camera
 with `[` and `]`, but an explicit binding is better for a demo. Switch cameras by
 setting `viewer.cam.type` / `fixedcamid` inside `viewer.lock()`.
 *Done:* **Y** on the pad and **Insert** on the keyboard cycle tracking → overhead →
-corner → free (mouse) camera; the flat scene cycles tracking → free.
+corner → free (mouse) camera; the flat scene cycles tracking → free. The tracking
+camera starts 30° down (above the 1.2 m walls), and `camera.CameraGuard` ray-casts
+from the robot to the camera each tick, pulling it in front of any wall or furniture
+in the way and easing back to the operator's zoom distance once clear.
 
 ## 2.5 Expected behaviour, and what not to "fix"
 

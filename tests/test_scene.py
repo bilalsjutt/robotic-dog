@@ -166,7 +166,64 @@ def test_backing_into_wall_is_stable(controller, apt_model):
 
 
 def test_camera_cycle(train_model, apt_model):
-    from robotic_dog_assets.run_demo import camera_names
+    from robotic_dog_assets.camera import camera_names
 
     assert camera_names(train_model) == ["tracking", "free"]
     assert camera_names(apt_model) == ["tracking", "overhead", "corner", "free"]
+
+
+def _tracking_cam(apt_model, azimuth, distance=2.5, elevation=-15.0):
+    from robotic_dog_assets.camera import set_camera
+
+    cam = mujoco.MjvCamera()
+    set_camera(cam, apt_model, "tracking")
+    cam.azimuth, cam.elevation, cam.distance = azimuth, elevation, distance
+    return cam
+
+
+def _camera_pos(data, cam):
+    from robotic_dog_assets.camera import camera_offset
+
+    return data.subtree_com[cam.trackbodyid] + cam.distance * camera_offset(cam)
+
+
+def test_tracking_camera_stays_out_of_wall(apt_model):
+    from robotic_dog_assets.camera import CameraGuard
+
+    wall_face = _furniture_face(apt_model, "wall_a_west", 0, +1)
+    data = mujoco.MjData(apt_model)
+    # 0.35 m from the wall is backed right up against it (the trunk is ~0.4 m long).
+    for trunk_x in [-1.0, -1.4, -1.6]:
+        model.reset_to_home(apt_model, data)
+        data.qpos[0] = trunk_x
+        mujoco.mj_forward(apt_model, data)
+        # Azimuth 0 looks along +x, so the camera sits behind the robot, at -x:
+        # 2.5 m back would put it outside the apartment.
+        cam = _tracking_cam(apt_model, azimuth=0.0)
+        CameraGuard(apt_model, data).update(cam)
+        assert cam.distance < 2.5
+        assert _camera_pos(data, cam)[0] > wall_face + 0.1, trunk_x
+
+
+def test_tracking_camera_eases_back_and_keeps_zoom(apt_model):
+    from robotic_dog_assets.camera import CameraGuard
+
+    data = mujoco.MjData(apt_model)
+    model.reset_to_home(apt_model, data)
+    data.qpos[0] = -1.6
+    mujoco.mj_forward(apt_model, data)
+    cam = _tracking_cam(apt_model, azimuth=0.0)
+    guard = CameraGuard(apt_model, data)
+    guard.update(cam)
+    pulled_in = cam.distance
+
+    cam.azimuth = 180.0  # Turn the camera to the open side of the room.
+    for _ in range(200):
+        guard.update(cam)
+    assert cam.distance == pytest.approx(2.5, abs=0.01)
+    assert guard.preferred == 2.5
+    assert pulled_in < 2.5
+
+    cam.distance = 1.2  # Operator zooms in with the mouse.
+    guard.update(cam)
+    assert guard.preferred == 1.2

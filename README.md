@@ -47,7 +47,8 @@ with `uv run python -m robotic_dog_assets.probe_gamepad` and set them in
 
 Room A (4 × 4 m) and Room B (4 × 3 m) are joined by a 1.2 m doorway. The
 layout, colours and camera positions live in `assets/apartment.json`. The
-robot cannot see: it will walk into walls, and that is expected. A gentle bump
+follow camera moves in front of any wall that would block the view and slides
+back out once the way is clear. The robot cannot see: it will walk into walls, and that is expected. A gentle bump
 stalls it; ramming a wall at full speed can tip it over. If it falls, press
 Back (or Delete) to reset it into Room A.
 
