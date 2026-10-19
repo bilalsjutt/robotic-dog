@@ -35,6 +35,29 @@ ASSIST_STRENGTH = 1.0  # Scales the assist's distances and gains; 0.5 gentle, 2 
 ASSIST_ON_AT_START = True
 RAYS_ON_AT_START = True
 
+# --- Voice and language commands (PHASES.md, Phase 5) ----------------------------------
+# The key is read from the GROQ_API_KEY environment variable, or a line
+# GROQ_API_KEY=... in a .env file at the project root (git-ignored). Without one,
+# typed commands use the offline keyword fallback and voice is unavailable.
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+WHISPER_MODEL = "whisper-large-v3-turbo"
+LLM_MODEL = "llama-3.3-70b-versatile"
+NETWORK_TIMEOUT = 4.0  # s, hard limit on each of the speech and LLM calls.
+
+
+def groq_api_key() -> str | None:
+    import os
+
+    key = os.environ.get("GROQ_API_KEY")
+    env_file = PROJECT_ROOT / ".env"
+    if not key and env_file.exists():
+        for line in env_file.read_text().splitlines():
+            name, _, value = line.partition("=")
+            if name.strip().removeprefix("export ").strip() == "GROQ_API_KEY":
+                key = value.strip().strip("'\"")
+    return key or None
+
+
 # --- Gamepad -----------------------------------------------------------------
 # pygame indices for an Xbox 360 pad (xpad driver, standard SDL layout):
 #   axes:    0 LX, 1 LY, 2 LT, 3 RX, 4 RY, 5 RT   (triggers rest at -1)
@@ -57,7 +80,8 @@ BUTTON_CAMERA = 3  # Y: cycle tracking / overhead / corner / free camera
 BUTTON_ASSIST = 0  # A: obstacle assist on/off
 BUTTON_RAYS = 2  # X: ray drawing on/off
 BUTTON_OBSTACLE = 1  # B: drop / remove a box in front of the robot
-BUTTON_ABORT = 4  # LB: cancel the current navigation goal
+BUTTON_ABORT = 4  # LB: cancel the current navigation goal and the whole plan
+BUTTON_TALK = 5  # RB: hold to talk, release to send
 # No quit button: an accidental press would end the demo. Close the window.
 
 # Pads drift at rest; without a deadzone the robot creeps on its own.
@@ -80,6 +104,9 @@ KEY_CAMERA = 260  # Insert
 KEY_ASSIST = 297  # F8
 KEY_RAYS = 298  # F9
 KEY_OBSTACLE = 299  # F10
+# F6 and F7 cycle viewer frames and labels; F11 is free. The callback has no
+# release, so the key toggles: press to start talking, press again to send.
+KEY_TALK = 300  # F11
 STEP_X_VEL = 0.25
 STEP_Y_VEL = 0.2
 STEP_YAW_VEL = 0.3

@@ -290,6 +290,32 @@ The event venue's network will be unreliable. Design for it.
   chain working, and so a misheard word is visibly a transcription problem rather than
   an apparently random robot.
 
+## 5.x Implementation notes (added while building)
+
+- `language.py`: `validate` (the whitelist), `keyword_plan` (offline fallback),
+  `GroqClient` (Whisper `whisper-large-v3-turbo`, chat `llama-3.3-70b-versatile`
+  with a forced `submit_plan` tool call; models set in `config.py`) and
+  `Interpreter` (worker thread; every network call runs under a hard 4 s
+  `future.result(timeout)` so a hung connection is abandoned, not waited on).
+- `voice.py`: push-to-talk records with `pw-record` / `arecord` as a child
+  process, 16 kHz mono WAV, discarded below 0.3 s, stopped automatically at
+  15 s, deleted after transcription.
+- `tasks.py`: `TaskQueue` runs the actions one at a time on top of the Phase 4
+  `Navigator`. A failed or cancelled goto drops the rest of the plan; a new
+  instruction replaces the old plan.
+- RB is hold-to-talk on the pad. The viewer's key callback has no release
+  event, so F11 toggles on the keyboard (F6/F7 are taken by the viewer).
+- "Come back" means the place nearest the robot when the instruction was
+  given; the LLM is told that place and whether the robot is busy.
+- The apartment has no bedroom, so "go to the bedroom, then come back" is the
+  unknown-place case; "go to the kitchen, then come back" is the two-part case.
+- The Groq key comes from `GROQ_API_KEY` or a git-ignored `.env`. The existing
+  dictation setup's key was not read; set the variable to reuse it.
+- Typed instructions use the same pipeline as speech. stop / where am i /
+  list places / help are still answered locally without the network.
+- Offline, voice cannot work (no transcript to keyword-match); typed
+  instructions do. A local Whisper model would fix that if needed.
+
 ## 5.4 Definition of done
 
 - Spoken "go to the kitchen" drives the robot there.

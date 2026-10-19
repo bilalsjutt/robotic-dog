@@ -100,9 +100,10 @@ def test_pursue_turns_before_walking():
 
 @pytest.mark.parametrize(
     "line, parsed",
-    [("go to kitchen", ("goto", "kitchen")), ("Go to the Living Room", ("goto", "living_room")),
-     ("goto sofa", ("goto", "sofa")), ("stop", ("stop", "")), ("where am I", ("where", "")),
-     ("list places", ("list", "")), ("dance", ("unknown", "dance")), ("   ", None)],
+    [("go to kitchen", ("instruction", "go to kitchen")),
+     ("  Go to the Living Room ", ("instruction", "Go to the Living Room")),
+     ("stop", ("stop", "")), ("where am I", ("where", "")),
+     ("list places", ("list", "")), ("   ", None)],
 )
 def test_parse(line, parsed):
     assert parse(line) == parsed

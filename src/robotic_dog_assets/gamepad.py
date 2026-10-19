@@ -2,7 +2,8 @@
 
 Both produce a command (x_vel, y_vel, yaw_vel) clamped to the trained range,
 plus one-shot events ("reset", "pause", "camera", "assist", "rays", "obstacle",
-"abort"). If the pad is unplugged
+"abort", and push-to-talk: "talk_start" / "talk_end" from the pad, "talk_toggle"
+from the keyboard). If the pad is unplugged
 mid-demo, input falls back to the keyboard; plugging it back in resumes it.
 """
 
@@ -46,6 +47,7 @@ class KeyboardInput:
             config.KEY_ASSIST: "assist",
             config.KEY_RAYS: "rays",
             config.KEY_OBSTACLE: "obstacle",
+            config.KEY_TALK: "talk_toggle",
         }
 
     def key_callback(self, keycode: int) -> None:
@@ -85,6 +87,7 @@ class GamepadInput:
         config.BUTTON_RAYS: "rays",
         config.BUTTON_OBSTACLE: "obstacle",
         config.BUTTON_ABORT: "abort",
+        config.BUTTON_TALK: "talk_start",
     }
 
     def __init__(self, limits: np.ndarray):
@@ -129,6 +132,8 @@ class GamepadInput:
                     self.joystick = None
             elif event.type == pygame.JOYBUTTONDOWN and event.button in self._BUTTON_EVENTS:
                 events.append(self._BUTTON_EVENTS[event.button])
+            elif event.type == pygame.JOYBUTTONUP and event.button == config.BUTTON_TALK:
+                events.append("talk_end")
         if self.joystick is None:
             return None, events
 

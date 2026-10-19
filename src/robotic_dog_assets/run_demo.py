@@ -26,6 +26,7 @@ from robotic_dog_assets.camera import (  # noqa: E402
 from robotic_dog_assets.assist import Assist  # noqa: E402
 from robotic_dog_assets.controller import Controller  # noqa: E402
 from robotic_dog_assets.gamepad import OperatorInput  # noqa: E402
+from robotic_dog_assets.language import GroqClient, Interpreter  # noqa: E402
 from robotic_dog_assets.navigation import (  # noqa: E402
     SENSED_RANGE,
     Navigator,
@@ -33,36 +34,72 @@ from robotic_dog_assets.navigation import (  # noqa: E402
     overrides,
 )
 from robotic_dog_assets.sensors import RangeSensor  # noqa: E402
+from robotic_dog_assets.tasks import TaskQueue  # noqa: E402
 from robotic_dog_assets.textinput import HELP as TEXT_HELP  # noqa: E402
 from robotic_dog_assets.textinput import TextCommands  # noqa: E402
+from robotic_dog_assets.voice import MAX_SECONDS as MAX_TALK  # noqa: E402
+from robotic_dog_assets.voice import Recorder  # noqa: E402
 
 HELP_TEXT = (
     "Gamepad: left stick move/strafe, right stick turn, A assist, X rays, B box, "
-    "Y camera, LB cancel goal, Back reset, Start pause\n"
+    "Y camera, LB cancel plan, RB hold to talk, Back reset, Start pause\n"
     "Keyboard: arrows move/turn, Home/End strafe, Enter stop, Delete reset, "
-    "Insert camera, F8 assist, F9 rays, F10 box\n"
-    "Terminal: go to <place>, stop, where am i, list places"
+    "Insert camera, F8 assist, F9 rays, F10 box, F11 talk on/off\n"
+    "Terminal: any instruction ('go to the kitchen, then come back'), stop, "
+    "where am i, list places"
 )
+_HEARD_CHARS = 60
 
 
-def handle_text(command, navigator, mj_data, operator) -> str:
+def busy_text(tasks, navigator) -> str:
+    """What the robot is doing, for the language model's context."""
+    if tasks.busy:
+        return f"running the plan {tasks.describe()}"
+    if navigator.active:
+        return f"going to {navigator.status.goal}"
+    return ""
+
+
+def handle_text(command, navigator, tasks, interpreter, mj_data, operator) -> str:
     """Run one typed command; returns the reply for the terminal and HUD."""
     verb, arg = command
     if verb == "help":
         return TEXT_HELP
     if navigator is None:
         return "navigation needs a map: run with --scene apartment"
-    if verb == "goto":
-        operator.keyboard.stop()  # A stale key latch would count as an override.
-        return navigator.go_to(arg, mj_data)
     if verb == "stop":
         operator.keyboard.stop()
+        tasks.clear()
         return navigator.cancel("stopped")
     if verb == "where":
         return navigator.where(mj_data)
     if verb == "list":
         return "places: " + ", ".join(navigator.places)
-    return f"unknown command '{arg}'. {TEXT_HELP}"
+    interpreter.submit_text(arg, navigator.nearest_place(mj_data), busy_text(tasks, navigator))
+    return f'understanding "{arg}"...'
+
+
+def apply_result(result, tasks, operator) -> str:
+    """Queue an interpreted instruction; returns the message to show."""
+    via = result.source + (f" ({result.note})" if result.note else "")
+    print(f'heard: "{result.transcript}"  via: {via or "-"}')
+    if result.error:
+        return result.error
+    operator.keyboard.stop()  # A stale key latch would count as an override.
+    tasks.load(result.actions)
+    return "plan: " + " > ".join(map(str, result.actions))
+
+
+def voice_state(recorder, interpreter) -> str:
+    if recorder.recording:
+        return f"LISTENING {recorder.elapsed:.1f}s"
+    if interpreter.state:
+        return interpreter.state + "..."
+    if not interpreter.online:
+        return "offline: type instructions"
+    if not recorder.available:
+        return "no microphone recorder: type instructions"
+    return "hold RB (or F11) to talk"
 
 
 def on_off(flag: bool) -> str:
@@ -117,6 +154,7 @@ def overlay(
     ahead: float,
     nav_status=None,
     message: str = "",
+    language=None,
 ):
     """command is what the policy receives, i.e. after the assist."""
     status = "PAUSED" if paused else "FELL: standing up..." if down else source
@@ -142,7 +180,16 @@ def overlay(
         (mujoco.mjtFontScale.mjFONTSCALE_100, mujoco.mjtGridPos.mjGRID_BOTTOMLEFT,
          HELP_TEXT, None),
     ]
-    if message:
+    if language is not None:
+        voice, heard, plan, via = language
+        if len(heard) > _HEARD_CHARS:
+            heard = heard[: _HEARD_CHARS - 3] + "..."
+        texts.append((
+            mujoco.mjtFontScale.mjFONTSCALE_150, mujoco.mjtGridPos.mjGRID_TOPRIGHT,
+            "voice\nheard\nplan\nvia\ninfo",
+            f"{voice}\n{heard or '-'}\n{plan}\n{via or '-'}\n{message or '-'}",
+        ))
+    elif message:
         texts.append((mujoco.mjtFontScale.mjFONTSCALE_150,
                       mujoco.mjtGridPos.mjGRID_TOPRIGHT, message, None))
     return texts
@@ -179,6 +226,19 @@ def main(argv=None) -> None:
     assist_on, rays_on = config.ASSIST_ON_AT_START, config.RAYS_ON_AT_START
     ahead = config.RAY_RANGE
     navigator = Navigator(mj_model) if args.scene == "apartment" else None
+    tasks = TaskQueue(navigator) if navigator is not None else None
+    api_key = config.groq_api_key()
+    interpreter = Interpreter(
+        navigator.places if navigator is not None else [],
+        GroqClient(api_key) if api_key else None,
+    )
+    recorder = Recorder()
+    if navigator is not None:
+        print("language: " + (
+            f"Groq ({config.LLM_MODEL}, {config.WHISPER_MODEL})" if api_key
+            else "offline keyword matching (set GROQ_API_KEY for voice and the LLM)"
+        ))
+    heard, via = "", ""
     text = TextCommands()
     if text.enabled:
         print(f"type in this terminal while the demo runs. {TEXT_HELP}")
@@ -230,16 +290,54 @@ def main(argv=None) -> None:
                         down_ticks = 0
                         if navigator is not None:
                             message = navigator.cancel("reset")
+                        if tasks is not None:
+                            tasks.clear()
                     for typed in text.poll():
-                        message = handle_text(typed, navigator, mj_data, operator)
+                        message = handle_text(
+                            typed, navigator, tasks, interpreter, mj_data, operator
+                        )
                         print(message)
-                    if navigator is not None and navigator.active and overrides(
+                    if navigator is not None:
+                        talk = [e for e in events if e.startswith("talk")]
+                        if recorder.recording and recorder.elapsed > MAX_TALK:
+                            talk.append("talk_end")
+                        for event in talk:
+                            starting = event == "talk_start" or (
+                                event == "talk_toggle" and not recorder.recording
+                            )
+                            if starting and not interpreter.online:
+                                message = "voice needs GROQ_API_KEY: type the instruction"
+                            elif starting and not recorder.start():
+                                message = message if recorder.available else (
+                                    "no pw-record or arecord: type the instruction")
+                            elif not starting and recorder.recording:
+                                wav = recorder.stop()
+                                if wav is None:
+                                    message = "too short: hold the button while speaking"
+                                else:
+                                    interpreter.submit_audio(
+                                        wav, navigator.nearest_place(mj_data),
+                                        busy_text(tasks, navigator),
+                                    )
+                        for result in interpreter.poll():
+                            heard = result.transcript
+                            via = result.source + (
+                                f" ({result.note})" if result.note else "")
+                            message = apply_result(result, tasks, operator)
+                            print(message)
+                    if navigator is not None and (navigator.active or tasks.busy) and overrides(
                         manual, events
                     ):
+                        tasks.clear()
                         message = navigator.cancel("manual override")
                         print(message)
                     distances = sensor.read()
                     ahead = assist.front_clearance(distances)
+                    if tasks is not None and not paused:
+                        update = tasks.update(mj_data)
+                        if update and update != message:
+                            message = update
+                            print(message)
                     if navigator is not None and not paused:
                         was = navigator.status.state
                         auto = navigator.update(mj_data, sensor.hit_points(SENSED_RANGE))
@@ -276,6 +374,9 @@ def main(argv=None) -> None:
                     ahead,
                     navigator.status if navigator is not None else None,
                     message,
+                    None if navigator is None else (
+                        voice_state(recorder, interpreter), heard, tasks.describe(), via
+                    ),
                 ))
                 viewer.sync()
 

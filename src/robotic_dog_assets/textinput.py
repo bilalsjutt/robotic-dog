@@ -1,9 +1,9 @@
 """Typed commands from the terminal, read on a background thread.
 
 The 50 Hz loop never blocks on input: lines go into a queue and the loop drains
-it once per tick. Supported (PHASES.md 4.4):
-
-  go to <place>   stop   where am i   list places   help
+it once per tick. stop, where am i, list places and help are answered locally;
+any other line is an instruction for the language layer (language.py), exactly
+as if it had been spoken: "go to the kitchen, then come back".
 """
 
 import queue
@@ -11,17 +11,15 @@ import re
 import sys
 import threading
 
-HELP = "commands: go to <place> | stop | where am i | list places | help"
+HELP = ("type an instruction (e.g. 'go to the kitchen, then come back') "
+        "| stop | where am i | list places | help")
 
 
 def parse(line: str) -> tuple[str, str] | None:
-    """('goto', place) / ('stop', '') / ('where', '') / ('list', '') / ('help', '')."""
+    """('stop' | 'where' | 'list' | 'help', '') or ('instruction', original text)."""
     text = re.sub(r"\s+", " ", line.strip().lower())
     if not text:
         return None
-    match = re.fullmatch(r"(?:go ?to|goto|go) (?:the )?(.+)", text)
-    if match:
-        return "goto", match.group(1).replace(" ", "_")
     if text in ("stop", "halt", "cancel"):
         return "stop", ""
     if text in ("where am i", "where am i?", "where"):
@@ -30,7 +28,7 @@ def parse(line: str) -> tuple[str, str] | None:
         return "list", ""
     if text in ("help", "?"):
         return "help", ""
-    return "unknown", text
+    return "instruction", line.strip()
 
 
 class TextCommands:

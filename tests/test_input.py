@@ -63,3 +63,9 @@ def test_keyboard_camera_event():
     command, events = keyboard.poll()
     assert events == ["camera"]
     np.testing.assert_array_equal(command, 0.0)
+
+
+def test_keyboard_talk_event():
+    keyboard = KeyboardInput(LIMITS)
+    keyboard.key_callback(config.KEY_TALK)
+    assert keyboard.poll()[1] == ["talk_toggle"]

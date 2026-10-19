@@ -398,9 +398,13 @@ class Navigator:
         limits = model.command_limits()
         return np.clip(command, -limits, limits)
 
+    def nearest_place(self, mj_data: mujoco.MjData) -> str:
+        xy = mj_data.qpos[:2]
+        return min(self.places, key=lambda n: np.linalg.norm(self.places[n] - xy))
+
     def where(self, mj_data: mujoco.MjData) -> str:
         xy = mj_data.qpos[:2]
-        name = min(self.places, key=lambda n: np.linalg.norm(self.places[n] - xy))
+        name = self.nearest_place(mj_data)
         dist = np.linalg.norm(self.places[name] - xy)
         return (f"at ({xy[0]:.2f}, {xy[1]:.2f}) in the {room_of(xy)}, "
                 f"{dist:.1f} m from {name}")

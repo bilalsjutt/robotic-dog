@@ -36,7 +36,8 @@ Close the window or press Ctrl+C in the terminal to quit.
 | Obstacle assist on / off | A | F8 |
 | Ray drawing on / off | X | F9 |
 | Drop / remove a test box | B | F10 |
-| Cancel navigation goal | LB | Enter |
+| Cancel goal and the whole plan | LB | Enter |
+| Talk (voice instruction) | hold RB, release to send | F11 to start, F11 again to send |
 
 If the pad is unplugged mid-demo the robot stops and the keyboard takes over;
 plugging the pad back in resumes it. Letter and digit keys are left alone: the
@@ -85,6 +86,9 @@ list places
 stop
 ```
 
+Typed instructions go through the language layer below, so free phrasing
+("take me to the kitchen, then come back") works there too.
+
 The robot plans a route, draws it on the floor in blue with a ring at the goal,
 and walks there with no stick input. Any stick or arrow-key movement takes over
 immediately; LB (or Enter) cancels the goal. The HUD shows the goal, the
@@ -109,6 +113,49 @@ How it works, honestly:
 Global plan plus local reactive avoidance is the standard split in mobile
 robotics. Learned locomotion at the bottom, classical perception and planning
 above it.
+
+## Voice and language commands
+
+Hold RB, speak, release: "go to the kitchen, then come back". The speech is
+transcribed by Whisper and a language model turns it into a short list of
+actions, which run one after the other. Typing the same sentence into the
+terminal does the same without the microphone.
+
+```
+push-to-talk -> Whisper (Groq) -> LLM tool call -> validated actions -> navigator
+```
+
+The top-right of the HUD shows the chain: voice state (listening /
+transcribing / thinking), what was heard, the plan with the running step in
+[brackets], and whether the LLM or the offline fallback produced it.
+
+**Setup:** put a Groq API key in the environment or in a git-ignored `.env`
+file at the project root:
+
+```
+GROQ_API_KEY=gsk_...
+```
+
+The terminal says at start-up which mode it is in. Without a key, typed
+instructions still work through the offline fallback; voice needs the key.
+Recording uses `pw-record` (PipeWire), or `arecord` if that is missing.
+
+**The LLM is not trusted with control.** It must answer with one tool call
+whose only actions are `goto(place)`, `stop()`, `wait(seconds)` and
+`say(text)`. Everything it returns is checked before anything moves: places
+must be on the list in `assets/apartment.json`, waits are capped at 30 s, plans
+at 8 steps. An unknown place ("go to the bedroom") rejects the whole plan with a
+message; it is never swapped for a similar place. It never produces
+velocities, coordinates or code; the navigator below decides how to move.
+
+**When the network fails:** each call (speech and LLM) has a hard 4 s limit.
+If the LLM call fails or times out, simple keyword matching over the place
+names takes over ("kitchen ... come back" becomes goto kitchen, goto the
+place it started from), and the HUD says so. If speech recognition fails there
+is no transcript to match, so the HUD asks for the instruction to be typed.
+
+LB, Enter, `stop`, or touching a stick cancels the current goal and clears the
+rest of the plan.
 
 ## Tests
 
