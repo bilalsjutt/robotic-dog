@@ -91,7 +91,7 @@ def test_collision_bits(train_model, apt_model):
                 body == "trunk" or body.endswith("_thigh")
             )
             if bumper:
-                assert (apt_model.geom_contype[ag], apt_model.geom_conaffinity[ag]) == (2, 0)
+                assert (apt_model.geom_contype[ag], apt_model.geom_conaffinity[ag]) == (2, 1)
             else:
                 assert apt_model.geom_contype[ag] == train_model.geom_contype[tg]
                 assert apt_model.geom_conaffinity[ag] == train_model.geom_conaffinity[tg]
@@ -227,3 +227,60 @@ def test_tracking_camera_eases_back_and_keeps_zoom(apt_model):
     cam.distance = 1.2  # Operator zooms in with the mouse.
     guard.update(cam)
     assert guard.preferred == 1.2
+
+
+def _bumper_floor_contacts(m, d):
+    floor = m.geom("floor").id
+    return [
+        c for c in d.contact[: d.ncon]
+        if floor in (c.geom1, c.geom2)
+        and scene.ROBOT_CONTYPE in (m.geom_contype[c.geom1], m.geom_contype[c.geom2])
+    ]
+
+
+@pytest.mark.parametrize(
+    "command, seconds",
+    [([1.5, 0, 0], 1.5), ([-1.0, 0, 0], 0.8), ([0, 0.8, 0], 1.2), ([0, 0, 1.2], 3.0),
+     ([1.0, 0, 1.0], 2.0)],
+    ids=["fast", "backward", "strafe", "spin", "arc"],
+)
+def test_walking_never_touches_floor_with_body(controller, command, seconds):
+    """Trunk/thigh-floor contact is only for after a fall: walking stays feet-only."""
+    controller.reset()
+    m, d = controller.mj_model, controller.mj_data
+    for _ in range(int(seconds / model.ctrl_dt())):
+        controller.apply(controller.compute_ctrl(np.asarray(command, np.float32)))
+        assert not _bumper_floor_contacts(m, d)
+        assert not controller.is_down()
+
+
+def _knock_over(controller, x, y):
+    """Robot lying on its side at (x, y), settled under gravity."""
+    d = controller.mj_data
+    controller.reset()
+    d.qpos[:3] = [x, y, 0.3]
+    d.qpos[3:7] = [np.cos(np.pi / 4), np.sin(np.pi / 4), 0, 0]  # Rolled 90 degrees.
+    for _ in range(100):
+        controller.apply(controller.default_pose)
+
+
+def test_fallen_robot_lies_on_floor(controller):
+    _knock_over(controller, -1.0, 0.0)
+    assert controller.is_down()
+    assert controller.mj_data.qpos[2] > 0.05, "sank through the floor"
+
+
+@pytest.mark.parametrize(
+    "where", [(-1.0, 0.0), (3.35, 0.0), (-1.85, 0.0)], ids=["open", "by_island", "by_wall"]
+)
+def test_stand_up_where_it_fell(controller, where):
+    _knock_over(controller, *where)
+    fell_at = controller.mj_data.qpos[:2].copy()
+    controller.stand_up()
+    d = controller.mj_data
+    assert not controller.is_down()
+    assert not controller.overlaps_scenery()
+    assert np.linalg.norm(d.qpos[:2] - fell_at) <= 1.0
+    for _ in range(int(3.0 / model.ctrl_dt())):  # And it can walk on from there.
+        controller.apply(controller.compute_ctrl(np.zeros(3, np.float32)))
+        assert not controller.is_down()

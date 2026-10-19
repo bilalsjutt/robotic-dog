@@ -19,6 +19,13 @@ ENV_IMPL = "jax"
 # Rendering only; physics is unaffected.
 SHADOW_SIZE = 2048
 
+# --- Fall recovery -------------------------------------------------------------
+# The policy cannot get up (that needs its own training run), so once the robot
+# has been down this long it is stood back up where it fell.
+DOWN_UPRIGHTNESS = 0.5  # Trunk z-axis . world up below this (tilted > 60 deg).
+DOWN_HEIGHT = 0.15  # Or trunk lower than this (m); it walks at ~0.28.
+STAND_UP_DELAY = 1.5  # Seconds down before standing up.
+
 # --- Gamepad -----------------------------------------------------------------
 # pygame indices for an Xbox 360 pad (xpad driver, standard SDL layout):
 #   axes:    0 LX, 1 LY, 2 LT, 3 RX, 4 RY, 5 RT   (triggers rest at -1)

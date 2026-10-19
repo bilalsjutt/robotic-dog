@@ -9,12 +9,15 @@ worldbody with no joints, so qpos / qvel / sensor layouts are unchanged
 Collision bits (PLAN.md 2.1). MuJoCo collides two geoms when
 (a.contype & b.conaffinity) || (b.contype & a.conaffinity):
 
-  floor (unchanged)            contype 1  conaffinity 0   -> feet
+  floor (unchanged)            contype 1  conaffinity 0   -> feet, trunk, thighs
   feet (unchanged)             contype 0  conaffinity 1   -> floor, walls
-  trunk + thigh collision      contype 2  conaffinity 0   -> walls only
+  trunk + thigh collision      contype 2  conaffinity 1   -> floor, walls
   walls / furniture            contype 1  conaffinity 2   -> feet, trunk, thighs
 
-Body-floor and self-collisions stay off, exactly as in training.
+Self-collisions stay off, as in training. Trunk/thigh-floor contact is on so a
+fallen robot lies on the floor instead of sinking through it; while walking
+those geoms never reach the floor (tests/test_scene.py checks), so the policy
+sees the same contacts as in training.
 """
 
 import json
@@ -27,6 +30,7 @@ from robotic_dog_assets import config, model
 LAYOUT_PATH = config.PROJECT_ROOT / "assets" / "apartment.json"
 
 ROBOT_CONTYPE = 2
+ROBOT_CONAFFINITY = 1  # Matches the floor's contype: lie on it when fallen.
 WALL_CONTYPE = 1
 WALL_CONAFFINITY = 2
 _COLLISION_GROUP = 3  # Robot collision geoms; visual meshes are group 2.
@@ -52,7 +56,7 @@ def _enable_body_collisions(spec: mujoco.MjSpec) -> None:
     for geom in spec.geoms:
         if _is_bumper(geom):
             geom.contype = ROBOT_CONTYPE
-            geom.conaffinity = 0
+            geom.conaffinity = ROBOT_CONAFFINITY
 
 
 def _add_static_box(spec, name, center, half_size, rgba) -> None:

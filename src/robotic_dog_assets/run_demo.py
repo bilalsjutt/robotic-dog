@@ -65,8 +65,8 @@ def clamp_command(command: np.ndarray) -> np.ndarray:
     return np.clip(command, -limits, limits).astype(np.float32)
 
 
-def overlay(source: str, command: np.ndarray, paused: bool, camera: str):
-    status = "PAUSED" if paused else source
+def overlay(source: str, command: np.ndarray, paused: bool, camera: str, down: bool):
+    status = "PAUSED" if paused else "FELL: standing up..." if down else source
     text = (
         f"forward  {command[0]:+.2f} m/s\n"
         f"sideways {command[1]:+.2f} m/s\n"
@@ -108,6 +108,8 @@ def main(argv=None) -> None:
 
     cameras = camera_names(mj_model)
     camera_guard = CameraGuard(mj_model, mj_data)
+    stand_up_ticks = round(config.STAND_UP_DELAY / model.ctrl_dt())
+    down_ticks = 0
     camera = 0
     paused = False
     loop_times = []
@@ -136,15 +138,21 @@ def main(argv=None) -> None:
                         set_camera(viewer.cam, mj_model, cameras[camera])
                     if "reset" in events:
                         controller.reset()
+                        down_ticks = 0
                     if not paused:
                         ctrl = controller.compute_ctrl(command)
                         controller.apply(ctrl)
+                        down_ticks = down_ticks + 1 if controller.is_down() else 0
+                        if down_ticks >= stand_up_ticks:
+                            controller.stand_up()
+                            down_ticks = 0
                     camera_guard.update(viewer.cam)
                 viewer.set_texts(overlay(
                     "fixed command" if fixed_command is not None else operator.source,
                     command,
                     paused,
                     cameras[camera],
+                    down_ticks > 0,
                 ))
                 viewer.sync()
 

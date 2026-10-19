@@ -341,12 +341,22 @@ load time. MuJoCo collides two geoms if `(a.contype & b.conaffinity) ||
 
 | Geom | contype | conaffinity | Collides with |
 |---|---|---|---|
-| floor (unchanged) | 1 | 0 | feet |
+| floor (unchanged) | 1 | 0 | feet, trunk, thighs |
 | feet (unchanged) | 0 | 1 | floor, walls |
-| trunk collision geoms, thighs | 2 | 0 | walls only |
+| trunk collision geoms, thighs | 2 | 1 | floor, walls |
 | walls / furniture | 1 | 2 | feet, trunk, thighs |
 
-Body–floor and self-collisions stay off, exactly as in training, so walking on open
+*Changed after hands-on testing:* trunk/thigh conaffinity is 1, not 0, so a fallen
+robot lies on the floor instead of sinking through it. While walking these geoms
+never reach the floor (`test_walking_never_touches_floor_with_body`), so the policy
+still sees only feet–floor contacts, as in training. Self-collisions stay off.
+
+Fall recovery: the policy cannot get up (a get-up policy is out of scope, 3). Once
+the robot has been down (tilted past 60° or trunk below 0.15 m) for 1.5 s, the demo
+stands it up where it fell, same heading, nudged up to 1 m to clear furniture
+(`Controller.stand_up`). Back/Delete still resets to the start in Room A.
+
+Originally: body–floor contacts off, exactly as in training, so walking on open
 floor is unaffected. Calves are optional; start with trunk and thighs. Any wall
 contact is out-of-distribution for the policy — expected to stall or tip it, which is
 acceptable (2.5). Do **not** switch to `go1_mjx_fullcollisions.xml` instead: it enables
