@@ -191,8 +191,8 @@ when the operator says so.
 - Live (2026-10-19, real viewer, keyboard, instruction typed rather than
   spoken, offline keyword parser): "go to the bedroom, then come back" planned
   goto bedroom > goto home, both legs arrived (6.7 m, 6.5 m), loop 50.1 Hz.
-  Still open: the same instruction spoken through the microphone and the Groq
-  path, which needs the operator's voice and key.
+  Spoken through the microphone and Groq (Whisper + LLM): confirmed working by
+  the operator, 2026-10-19.
 
 ## Risks
 
