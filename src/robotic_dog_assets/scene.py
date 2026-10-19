@@ -21,6 +21,7 @@ sees the same contacts as in training.
 """
 
 import json
+import warnings
 
 import mujoco
 import numpy as np
@@ -37,7 +38,10 @@ _COLLISION_GROUP = 3  # Robot collision geoms; visual meshes are group 2.
 # Walls and furniture get their own geom group, so ray casts (sensors.py) can
 # select the apartment and nothing else: not the robot, not the floor (group 0).
 SCENERY_GROUP = 1  # Visible by default in the viewer.
-SCENERY_MASK = np.eye(6, dtype=np.uint8)[SCENERY_GROUP]
+# The house's collision hulls are hidden (its visual meshes are what shows), but
+# the rays and the map must still see them.
+HOUSE_COLLISION_GROUP = 4
+SCENERY_MASK = np.isin(np.arange(6), [SCENERY_GROUP, HOUSE_COLLISION_GROUP]).astype(np.uint8)
 
 # A spare box, hidden under the floor, that the operator can drop in front of
 # the robot at runtime: an obstacle no configuration knows about.
@@ -197,9 +201,83 @@ def toggle_obstacle(
     return True
 
 
+# --- Realistic house (HOUSE_PLAN.md) -------------------------------------------------
+
+HOUSE_LAYOUT_PATH = config.PROJECT_ROOT / "assets" / "house.json"
+
+
+def load_house_layout(path=HOUSE_LAYOUT_PATH) -> dict:
+    with open(path) as f:
+        return json.load(f)
+
+
+def _house_spec(path) -> mujoco.MjSpec:
+    """The MolmoSpaces house, made static and given this demo's collision bits."""
+    house = mujoco.MjSpec.from_file(str(path))
+    # Static: furniture, drawers and doors keep the pose they are authored in
+    # (the hinged doors are authored open). Also keeps the state layout the
+    # policy's observation code expects: only the robot moves.
+    for joint in list(house.joints):
+        house.delete(joint)
+    house.delete(house.geom("floor"))  # Ours has the training contact parameters.
+    for texture in list(house.textures):  # Only seen through windows; not copied.
+        if texture.type == mujoco.mjtTexture.mjTEXTURE_SKYBOX:
+            house.delete(texture)
+    for light in house.lights:
+        # A second shadow-casting light costs ~5 ms a frame on the iGPU; the
+        # robot's own spotlight keeps its shadow.
+        light.castshadow = False
+    for geom in house.geoms:
+        if geom.contype or geom.conaffinity:
+            geom.contype, geom.conaffinity = WALL_CONTYPE, WALL_CONAFFINITY
+            geom.group = HOUSE_COLLISION_GROUP
+    return house
+
+
+def _match_settings(house: mujoco.MjSpec, spec: mujoco.MjSpec) -> None:
+    """Give the house the training scene's simulation settings.
+
+    Attach keeps the parent's values anyway; matching them first means the
+    policy runs with exactly the physics it was trained with, and attach has
+    nothing to complain about.
+    """
+    for field in ("impratio", "noslip_iterations", "integrator", "cone", "jacobian",
+                  "gravity", "timestep"):
+        setattr(house.option, field, getattr(spec.option, field))
+    house.visual.map.znear = spec.visual.map.znear
+    house.njmax, house.nconmax = spec.njmax, spec.nconmax
+
+
+def build_house(layout: dict | None = None) -> mujoco.MjModel:
+    layout = layout or load_house_layout()
+    spec = _training_spec()
+    _enable_body_collisions(spec)
+    # Walk on the training floor (flat, training contact parameters) but show
+    # the house's own floors, which sit 2 cm below it.
+    spec.geom("floor").rgba = [0, 0, 0, 0]
+    _move_start(spec, layout)  # Before attaching: attach rebuilds the keyframe.
+    house = _house_spec(config.PROJECT_ROOT / "assets" / layout["scene"])
+    _match_settings(house, spec)
+    with warnings.catch_warnings():
+        # "Child without asset dict": the house loads its files from disk.
+        warnings.simplefilter("ignore")
+        spec.attach(house, prefix="house/", frame=spec.worldbody.add_frame())
+    _add_static_box(
+        spec, OBSTACLE, _OBSTACLE_HIDDEN, OBSTACLE_SIZE / 2, [0.55, 0.3, 0.65, 1]
+    )
+    overhead = layout["cameras"]["overhead"]
+    spec.worldbody.add_camera(name="overhead", pos=overhead["pos"], fovy=overhead["fovy"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        mj_model = spec.compile()
+    model.apply_training_edits(mj_model)
+    return mj_model
+
+
 SCENES = {
     "flat": model.load_model,
     "apartment": build_apartment,
+    "house": build_house,
 }
 
 

@@ -1,0 +1,182 @@
+"""The realistic house (HOUSE_PLAN.md, Stage 1): same physics for the policy, and
+the Phase 2-3 behaviour (collisions, rays, assist, camera guard, fall recovery)
+works with the house's own geometry."""
+
+import mujoco
+import numpy as np
+import pytest
+
+from robotic_dog_assets import config, model, scene
+from robotic_dog_assets.assist import Assist
+from robotic_dog_assets.camera import CameraGuard, camera_names
+from robotic_dog_assets.controller import Controller
+from robotic_dog_assets.observation import build_observation
+from robotic_dog_assets.policy import Policy
+from robotic_dog_assets.sensors import RangeSensor
+
+
+@pytest.fixture(scope="module")
+def house():
+    return scene.build_house()
+
+
+@pytest.fixture(scope="module")
+def train_model():
+    return model.load_model()
+
+
+@pytest.fixture(scope="module")
+def rig(house):
+    d = mujoco.MjData(house)
+    controller = Controller(house, d, Policy())
+    sensor = RangeSensor(house, d)
+    return controller, sensor, Assist(sensor.angles, model.command_limits())
+
+
+def _scenery(m):
+    return set(np.flatnonzero(np.isin(m.geom_group, np.flatnonzero(scene.SCENERY_MASK))))
+
+
+def _body_contacts(m, d):
+    bumpers = set(np.flatnonzero(m.geom_contype == scene.ROBOT_CONTYPE))
+    scenery = _scenery(m)
+    return sum((c.geom1 in bumpers and c.geom2 in scenery)
+               or (c.geom2 in bumpers and c.geom1 in scenery) for c in d.contact[: d.ncon])
+
+
+# --- The policy sees exactly what it was trained on ----------------------------------
+
+
+def test_only_the_robot_moves(house, train_model):
+    assert (house.nq, house.nv, house.nu) == (train_model.nq, train_model.nv, train_model.nu)
+    assert house.njnt == train_model.njnt
+
+
+def test_same_physics_as_training(house):
+    apartment = scene.build_apartment()  # Same training edits as the policy's model.
+    for field in ("timestep", "impratio", "cone", "integrator", "noslip_iterations",
+                  "gravity", "ccd_iterations"):
+        np.testing.assert_array_equal(getattr(house.opt, field), getattr(apartment.opt, field))
+    np.testing.assert_array_equal(house.actuator_gainprm, apartment.actuator_gainprm)
+    np.testing.assert_array_equal(house.dof_damping, apartment.dof_damping)
+    np.testing.assert_array_equal(house.geom("floor").friction, apartment.geom("floor").friction)
+
+
+def test_observation_identical_to_training_model(house, train_model):
+    rng = np.random.default_rng(0)
+    lagged = rng.uniform(-1, 1, train_model.nu).astype(np.float32)
+    command = np.array([0.5, -0.2, 0.3], dtype=np.float32)
+    qpos = train_model.keyframe("home").qpos.copy()
+    qpos[7:] += rng.normal(0, 0.1, train_model.nu)
+    qvel = rng.normal(0, 0.5, train_model.nv)
+    observations = []
+    for m in (train_model, house):
+        d = mujoco.MjData(m)
+        d.qpos[:], d.qvel[:] = qpos, qvel
+        mujoco.mj_forward(m, d)
+        observations.append(build_observation(m, d, lagged, command))
+    np.testing.assert_array_equal(*observations)
+
+
+def test_house_geometry_collides_like_the_apartment_walls(house):
+    hulls = np.flatnonzero(house.geom_group == scene.HOUSE_COLLISION_GROUP)
+    assert len(hulls) > 500
+    assert np.all(house.geom_contype[hulls] == scene.WALL_CONTYPE)
+    assert np.all(house.geom_conaffinity[hulls] == scene.WALL_CONAFFINITY)
+    # Visual meshes collide with nothing; the training floor is the only floor.
+    visual = [g for g in range(house.ngeom)
+              if house.geom_bodyid[g] != 0 or house.geom(g).name.startswith("house/")]
+    visual = [g for g in visual if house.geom_group[g] == 0]
+    assert visual and not np.any(house.geom_contype[visual] | house.geom_conaffinity[visual])
+    assert house.geom("floor").rgba[3] == 0  # Invisible: the house floors show.
+
+
+def test_assets_are_vendored_with_attribution():
+    house_dir = config.PROJECT_ROOT / "assets" / "house"
+    assert (house_dir / "ATTRIBUTION.md").read_text().count("CC BY 4.0") >= 1
+    layout = scene.load_house_layout()
+    assert (config.PROJECT_ROOT / "assets" / layout["scene"]).exists()
+
+
+def test_one_shadow_and_an_overhead_camera(house):
+    assert house.light_castshadow.sum() == 1
+    assert camera_names(house) == ["tracking", "overhead", "free"]
+
+
+# --- Phase 2-3 behaviour with the house's geometry -------------------------------------
+
+
+def test_starts_clear_in_the_living_room(rig):
+    controller = rig[0]
+    controller.reset()
+    np.testing.assert_allclose(controller.mj_data.qpos[:2], scene.load_house_layout()["robot_start"])
+    assert not controller.overlaps_scenery()
+
+
+def test_rays_see_the_house(rig):
+    controller, sensor, _ = rig
+    controller.reset()
+    distances = sensor.read()
+    assert (distances < sensor.max_range).sum() >= 5
+
+
+def _nearest_wall_heading(rig):
+    controller, sensor, _ = rig
+    controller.reset()
+    distances = sensor.read()
+    return sensor.angles[np.argmin(distances)], distances.min()
+
+
+def test_assist_stops_short_of_the_house(rig):
+    controller, sensor, assist = rig
+    angle, _ = _nearest_wall_heading(rig)
+    m, d = controller.mj_model, controller.mj_data
+    controller.reset()
+    assist.reset()
+    d.qpos[3:7] = [np.cos(angle / 2), 0, 0, np.sin(angle / 2)]  # Face the nearest thing.
+    mujoco.mj_forward(m, d)
+    contacts = 0
+    for _ in range(int(6.0 / model.ctrl_dt())):
+        command = assist.adjust(np.array([1.0, 0, 0], np.float32), sensor.read())
+        controller.apply(controller.compute_ctrl(command))
+        assert not controller.is_down()
+        contacts += _body_contacts(m, d) > 0
+    assert contacts == 0
+    assert sensor.distances.min() < 1.0  # It did walk up to it.
+
+
+def test_walks_around_without_falling(rig):
+    controller = rig[0]
+    controller.reset()
+    for command, seconds in [([0, 0, 1.0], 3.0), ([0.5, 0, 0], 2.0), ([0, 0.5, -0.5], 2.0)]:
+        for _ in range(int(seconds / model.ctrl_dt())):
+            controller.apply(controller.compute_ctrl(np.asarray(command, np.float32)))
+            assert not controller.is_down()
+
+
+def test_fall_and_stand_up_in_the_house(rig):
+    controller = rig[0]
+    d = controller.mj_data
+    controller.reset()
+    d.qpos[2] = 0.3
+    d.qpos[3:7] = [np.cos(np.pi / 4), np.sin(np.pi / 4), 0, 0]  # On its side.
+    for _ in range(100):
+        controller.apply(controller.default_pose)
+    assert controller.is_down() and d.qpos[2] > 0.05
+    controller.stand_up()
+    assert not controller.is_down() and not controller.overlaps_scenery()
+
+
+def test_camera_guard_pulls_in_front_of_house_walls(rig):
+    controller, sensor, _ = rig
+    angle, clear = _nearest_wall_heading(rig)
+    m, d = controller.mj_model, controller.mj_data
+    cam = mujoco.MjvCamera()
+    cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+    cam.trackbodyid = m.body("trunk").id
+    # Put the camera on the far side of the nearest wall, looking back at the robot.
+    cam.azimuth = np.degrees(angle) + 180  # Azimuth looks from the camera to the robot.
+    cam.elevation, cam.distance = -10.0, 2.5
+    guard = CameraGuard(m, d)
+    guard.update(cam)
+    assert cam.distance < min(2.5, clear + 0.3)

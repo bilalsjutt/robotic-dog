@@ -1,0 +1,24 @@
+# Created by Open3D 
+# object name: wall_7_15_collision_mesh_0
+# number of vertices: 8
+# number of triangles: 12
+v 0 0 9.277
+v 0.524211 0 9.277
+v 0 3.28613 9.277
+v 0.524211 3.28613 9.277
+v 0 0 9.272
+v 0.524211 0 9.272
+v 0 3.28613 9.272
+v 0.524211 3.28613 9.272
+f 3 2 1
+f 3 4 2
+f 5 6 7
+f 6 8 7
+f 6 5 1
+f 2 6 1
+f 8 6 2
+f 4 8 2
+f 7 8 4
+f 3 7 4
+f 5 7 3
+f 1 5 3

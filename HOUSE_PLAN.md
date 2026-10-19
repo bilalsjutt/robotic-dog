@@ -83,6 +83,21 @@ when the operator says so.
   attribution file (CC BY 4.0). If they are too big for git, a pinned one-time
   fetch script instead.
 
+#### Stage 1 notes
+
+- House 930 chosen. `vendor_house.py` copies it and the 1054 library files it
+  references (33 MB) into `assets/house/`, same relative layout, with
+  `ATTRIBUTION.md`. `assets/house.json`: scene path, start, overhead camera.
+- `scene.build_house()`: training spec + house via `MjSpec.attach`. The
+  house's simulation options are set to the training values before attaching,
+  so the policy's physics is unchanged (tested field by field). The start
+  keyframe is moved before attaching (attach rebuilds keyframes).
+- Rays and the camera guard see the hidden house hulls through
+  `SCENERY_MASK` (groups 1 and 4).
+- The hinged inner doors are authored open, so deleting their joints leaves
+  them open; the front double door to outside stays shut.
+- Live: 49.4 Hz over a 35 s run including the start-up texture upload.
+
 ### Stage 2 — Map from the scene
 
 - Generalise `OccupancyGrid`: instead of rasterising our hand-placed boxes,

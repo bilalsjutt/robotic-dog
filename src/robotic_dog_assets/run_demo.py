@@ -66,7 +66,7 @@ def handle_text(command, navigator, tasks, interpreter, mj_data, operator) -> st
     if verb == "help":
         return TEXT_HELP
     if navigator is None:
-        return "navigation needs a map: run with --scene apartment"
+        return "navigation needs a map: only --scene apartment has one so far"
     if verb == "stop":
         operator.keyboard.stop()
         tasks.clear()
@@ -112,7 +112,8 @@ def parse_args(argv=None) -> argparse.Namespace:
         "--scene",
         choices=sorted(scene.SCENES),
         default="flat",
-        help="flat: open ground (Phase 1); apartment: two rooms with furniture",
+        help="flat: open ground (Phase 1); apartment: two rooms with furniture; "
+        "house: furnished four-room house (MolmoSpaces)",
     )
     parser.add_argument(
         "--command",

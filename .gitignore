@@ -14,3 +14,6 @@ wheels/
 
 # API keys (Groq, Phase 5)
 .env
+
+# MuJoCo warning log
+MUJOCO_LOG.TXT

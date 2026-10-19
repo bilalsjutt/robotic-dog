@@ -1,0 +1,13 @@
+{
+  "_comment": [
+    "Realistic house (HOUSE_PLAN.md): MolmoSpaces ProcTHOR-10K house val_930,",
+    "copied into assets/house/ by vendor_house.py. Coordinates in metres, MuJoCo",
+    "frame (the house's layout JSON x, z = MuJoCo x, y). Rooms: living room",
+    "(west), bedroom (east), bathroom (north-east), kitchen (south-east)."
+  ],
+  "scene": "house/scenes/procthor-10k-val/val_930.xml",
+  "robot_start": [2.23, 7.42],
+  "cameras": {
+    "overhead": {"pos": [4.1, 5.3, 11.0], "fovy": 55}
+  }
+}

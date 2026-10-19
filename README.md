@@ -59,6 +59,27 @@ tip it over. If it falls, it lies on the floor and after 1.5 s stands back up
 where it fell (the policy cannot get up by itself). Back (or Delete) sends it
 back to the start in Room A at any time.
 
+## Realistic house
+
+```
+uv run robodog --scene house
+```
+
+A furnished four-room house (living room, bedroom, bathroom, kitchen, 62 m²):
+house `val_930` of the ProcTHOR-10K set in [MolmoSpaces](https://github.com/allenai/molmospaces)
+(Allen Institute for AI), CC BY 4.0. The files it uses (33 MB) are in
+`assets/house/` with `ATTRIBUTION.md`; nothing is downloaded at run time.
+`assets/house.json` holds the start position and the overhead camera.
+
+The policy still walks on the flat training floor with the training physics
+settings; the house's floors are drawn but not walked on. Furniture, drawers
+and doors are fixed in place. The walls, furniture, assist, rays, camera guard,
+B box and fall recovery work as in the apartment. Navigation and voice
+commands need the house's map (in progress, `HOUSE_PLAN.md`).
+
+To copy a different house from a local MolmoSpaces download:
+`uv run python -m robotic_dog_assets.vendor_house MOLMO_ROOT --house N`.
+
 ## Ray sensing and obstacle assist
 
 The robot casts a fan of 24 level rays (±120°, 3 m range) from its trunk each
