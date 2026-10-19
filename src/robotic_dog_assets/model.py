@@ -29,6 +29,20 @@ def load_model() -> mujoco.MjModel:
     return load_env().mj_model
 
 
+def apply_training_edits(mj_model: mujoco.MjModel) -> None:
+    """The edits Go1Env.__init__ makes after loading the XML (go1/base.py).
+
+    For models compiled outside the env (the apartment scene). tests/test_scene.py
+    checks the result against env.mj_model, so the two cannot drift apart.
+    """
+    cfg = env_config()
+    mj_model.opt.timestep = cfg.sim_dt
+    mj_model.opt.ccd_iterations = 20
+    mj_model.dof_damping[6:] = cfg.Kd
+    mj_model.actuator_gainprm[:, 0] = cfg.Kp
+    mj_model.actuator_biasprm[:, 1] = -cfg.Kp
+
+
 def env_config():
     return load_env()._config
 
