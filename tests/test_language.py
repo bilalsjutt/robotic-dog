@@ -298,3 +298,14 @@ def test_microphone_level_checks(tmp_path):
     assert "silent" in level_problem(wav(np.zeros(16000)))
     speech = 3000 * np.sin(np.linspace(0, 2000, 16000))
     assert level_problem(wav(speech)) is None
+
+
+def test_connection_is_warmed_up_at_start():
+    seen = []
+    client = _client(lambda r: seen.append(r.url.path) or httpx.Response(200, json={"data": []}))
+    Interpreter(PLACES, client)
+    for _ in range(50):
+        if seen:
+            break
+        time.sleep(0.02)
+    assert seen == ["/openai/v1/models"]

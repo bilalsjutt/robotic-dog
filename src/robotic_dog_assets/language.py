@@ -219,6 +219,15 @@ class GroqClient:
             transport=transport,
         )
 
+    def warm_up(self) -> None:
+        """Open the connection (DNS, TLS) now, so the first command does not pay
+        for it: on a slow link that alone took the first Whisper call past the
+        timeout."""
+        try:
+            self._http.get("/models")
+        except Exception:
+            pass  # Offline: the first real call will report it.
+
     def transcribe(self, wav_path: Path, places) -> str:
         response = self._http.post(
             "/audio/transcriptions",
@@ -293,6 +302,8 @@ class Interpreter:
         self._results: queue.Queue = queue.Queue()
         # Calls run here so a hung connection can be abandoned at the deadline.
         self._calls = concurrent.futures.ThreadPoolExecutor(4, "groq")
+        if client is not None:
+            self._calls.submit(client.warm_up)
         threading.Thread(target=self._work, daemon=True).start()
 
     @property
