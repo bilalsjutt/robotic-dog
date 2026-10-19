@@ -8,6 +8,9 @@ POLICY_PATH = PROJECT_ROOT / "go1_policy"
 # The Playground environment the policy was trained on.
 ENV_NAME = "Go1JoystickFlatTerrain"
 # The second policy (PHASE6_HANDSTAND.md): a front-feet handstand, no command.
+# The first run, not go1_handstand_finetuned: the fine-tune adds energy / power
+# penalties for real motors (sim-to-real) and settles for standing. In simulation
+# power costs nothing, and this one does a real handstand.
 HANDSTAND_POLICY_PATH = PROJECT_ROOT / "go1_handstand_policy"
 HANDSTAND_ENV_NAME = "Go1Handstand"
 # The default "warp" implementation needs CUDA; this machine is CPU only.
