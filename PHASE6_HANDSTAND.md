@@ -237,4 +237,12 @@ incremental action mapping, scale, takes_command); `_proprioception` shared by
 Headless results (house, living room): rears up from standing, holds 10 s with
 the trunk at 0.43-0.62 m and nose-down > 0.9; leaving mid-handstand keeps the
 loop running (the walker recovers or falls and is stood up); policy p95 latency
-under 5 ms. Still to check live: 50 Hz in both modes in the viewer.
+under 5 ms.
+
+Live (2026-10-19, real viewer, house, F12 pressed by a script after the bedroom
+round trip): rears up and holds 12 s (trunk >= 0.43 m from 3 s after the press,
+handstand mode throughout); F12 again hands back to the walker, which tumbles
+and recovers without freezing. Demo loop 50.1 Hz, 0% late, slowest 20 ms; tick
+spacing 50.0 Hz in each mode (walk 1499 ticks, handstand 600), with 16-19% of
+intervals between 21 and 30 ms. Policy p95 0.75 ms walk, 0.81 ms handstand. The
+gamepad's right-stick click is mapped (button 10) but was not pressed live.

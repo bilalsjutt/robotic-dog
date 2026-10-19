@@ -168,9 +168,9 @@ when the operator says so.
   (~100 MB) doesn't stall the first ticks. The loop-rate line now also reports
   late ticks and the slowest tick.
 - Shadow map stays at `config.SHADOW_SIZE` = 2048 with the house's own lights
-  not casting shadows (Stage 1); textures are unchanged. Not yet confirmed
-  live: the only live run so far lasted 51 ticks (48.4 Hz, mostly start-up),
-  so 50 Hz in the house is still the operator's run to check.
+  not casting shadows (Stage 1); textures are unchanged. Live (2026-10-19,
+  real viewer, ~42 s in the house, tracking camera): 50.1 Hz, 0% late loops,
+  slowest loop 20 ms.
 
 ### Stage 5 — Tests and live check
 
@@ -188,8 +188,11 @@ when the operator says so.
   apartment's `sofa`) are rejected with the list of house places; "go to the
   bedroom, then come back" runs end to end through the task queue (both legs,
   no contact, back within the arrive radius).
-- Live spoken check is the operator's: `uv run robodog --scene house`, hold RB,
-  say "go to the bedroom, then come back", read the loop-rate line on exit.
+- Live (2026-10-19, real viewer, keyboard, instruction typed rather than
+  spoken, offline keyword parser): "go to the bedroom, then come back" planned
+  goto bedroom > goto home, both legs arrived (6.7 m, 6.5 m), loop 50.1 Hz.
+  Still open: the same instruction spoken through the microphone and the Groq
+  path, which needs the operator's voice and key.
 
 ## Risks
 
