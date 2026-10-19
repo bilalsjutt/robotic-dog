@@ -319,3 +319,22 @@ def test_drives_to_furniture_without_contact(rig):
             contacts += _body_contacts(m, d) > 0
         assert nav.status.state == "arrived", (goal, nav.status.message)
         assert contacts == 0, goal
+
+
+# --- Cameras (Stage 4) -----------------------------------------------------------------
+
+
+def test_room_views_are_free_camera_presets(house):
+    from robotic_dog_assets.camera import apply_view, camera_offset, set_camera
+
+    views = HOUSE_LAYOUT["cameras"]["rooms"]
+    assert set(views) == {"living_room", "kitchen", "bedroom", "bathroom"}
+    assert camera_names(house, views) == ["tracking", "overhead", *views, "free"]
+    assert house.ncam == model.load_model().ncam + 1  # Only the overhead was added.
+    for name, view in views.items():
+        assert navigation.room_at(HOUSE_ROOMS, view["pos"]) == name
+        cam = mujoco.MjvCamera()
+        set_camera(cam, house, name, views)
+        assert cam.type == mujoco.mjtCamera.mjCAMERA_FREE
+        np.testing.assert_allclose(cam.lookat + cam.distance * camera_offset(cam), view["pos"],
+                                   atol=1e-9)

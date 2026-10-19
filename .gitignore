@@ -17,3 +17,6 @@ wheels/
 
 # MuJoCo warning log
 MUJOCO_LOG.TXT
+
+# Local test helpers and renders
+.scratch/

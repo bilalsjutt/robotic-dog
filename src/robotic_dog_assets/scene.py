@@ -267,6 +267,8 @@ def build_house(layout: dict | None = None) -> mujoco.MjModel:
     )
     overhead = layout["cameras"]["overhead"]
     spec.worldbody.add_camera(name="overhead", pos=overhead["pos"], fovy=overhead["fovy"])
+    # layout["cameras"]["rooms"] are viewer presets (camera.apply_view), not
+    # model cameras.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         mj_model = spec.compile()

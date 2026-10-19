@@ -11,6 +11,8 @@ import numpy as np
 
 # Scene cameras, in cycling order, used when the model has them.
 FIXED_CAMERAS = ("overhead", "corner")
+# Room views (the house) are not model cameras but presets for the free camera:
+# same picture, and the operator can still orbit and zoom from it.
 
 TRACKING_DISTANCE = 2.5
 # 30 degrees down puts the camera ~1.5 m up, above the 1.2 m walls.
@@ -22,17 +24,33 @@ TRACKING_ELEVATION = -30.0
 _BLOCKING_GROUPS = np.array([1, 1, 0, 0, 1, 0], dtype=np.uint8)
 
 
-def camera_names(mj_model: mujoco.MjModel) -> list[str]:
+def camera_names(mj_model: mujoco.MjModel, views: dict | None = None) -> list[str]:
+    """Cycling order: tracking, the scene's fixed cameras, room views, free."""
     fixed = [
         name for name in FIXED_CAMERAS
         if mujoco.mj_name2id(mj_model, mujoco.mjtObj.mjOBJ_CAMERA, name) >= 0
     ]
-    return ["tracking", *fixed, "free"]
+    return ["tracking", *fixed, *(views or {}), "free"]
 
 
-def set_camera(cam: mujoco.MjvCamera, mj_model: mujoco.MjModel, name: str) -> None:
+def apply_view(cam: mujoco.MjvCamera, pos, target) -> None:
+    """Point the free camera from pos at target."""
+    pos, target = np.asarray(pos, float), np.asarray(target, float)
+    forward = target - pos
+    distance = np.linalg.norm(forward)
+    cam.type = mujoco.mjtCamera.mjCAMERA_FREE
+    cam.lookat[:] = target
+    cam.distance = distance
+    cam.azimuth = np.degrees(np.arctan2(forward[1], forward[0]))
+    cam.elevation = np.degrees(np.arcsin(forward[2] / distance))
+
+
+def set_camera(cam: mujoco.MjvCamera, mj_model: mujoco.MjModel, name: str,
+               views: dict | None = None) -> None:
     """Call inside viewer.lock()."""
-    if name == "tracking":
+    if views and name in views:
+        apply_view(cam, views[name]["pos"], views[name]["target"])
+    elif name == "tracking":
         cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
         cam.trackbodyid = mj_model.body("trunk").id
     elif name == "free":

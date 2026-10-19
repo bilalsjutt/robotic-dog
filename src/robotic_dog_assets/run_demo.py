@@ -51,6 +51,7 @@ HELP_TEXT = (
     "where am i, list places"
 )
 _HEARD_CHARS = 60
+WARM_UP = 1.0  # s of rendering, robot not stepped, before the control loop.
 
 
 def busy_text(tasks, navigator) -> str:
@@ -234,6 +235,7 @@ def main(argv=None) -> None:
     if args.scene in scene.LAYOUTS:
         layout = scene.LAYOUTS[args.scene]()
         navigator = Navigator(mj_model, load_places(layout), rooms=load_rooms(layout))
+    views = layout["cameras"].get("rooms", {}) if args.scene in scene.LAYOUTS else {}
     tasks = TaskQueue(navigator) if navigator is not None else None
     api_key = config.groq_api_key()
     interpreter = Interpreter(
@@ -251,7 +253,7 @@ def main(argv=None) -> None:
     if text.enabled:
         print(f"type in this terminal while the demo runs. {TEXT_HELP}")
     message = ""
-    cameras = camera_names(mj_model)
+    cameras = camera_names(mj_model, views)
     camera_guard = CameraGuard(mj_model, mj_data)
     stand_up_ticks = round(config.STAND_UP_DELAY / model.ctrl_dt())
     down_ticks = 0
@@ -268,7 +270,14 @@ def main(argv=None) -> None:
             with viewer.lock():
                 viewer.cam.distance = TRACKING_DISTANCE
                 viewer.cam.elevation = TRACKING_ELEVATION
-                set_camera(viewer.cam, mj_model, cameras[camera])
+                set_camera(viewer.cam, mj_model, cameras[camera], views)
+            # Let the viewer draw its first frames before the clock starts: the
+            # first frames upload every texture (~100 MB in the house) and would
+            # otherwise stall the first control ticks.
+            warm_up_end = time.perf_counter() + WARM_UP
+            while viewer.is_running() and time.perf_counter() < warm_up_end:
+                viewer.sync()
+                time.sleep(ctrl_dt)
             next_tick = time.perf_counter()
             while viewer.is_running():
                 tick_start = time.perf_counter()
@@ -289,7 +298,7 @@ def main(argv=None) -> None:
                 with viewer.lock():
                     if "camera" in events:
                         camera = (camera + 1) % len(cameras)
-                        set_camera(viewer.cam, mj_model, cameras[camera])
+                        set_camera(viewer.cam, mj_model, cameras[camera], views)
                     if "obstacle" in events and scene.has_obstacle(mj_model):
                         scene.toggle_obstacle(mj_model, mj_data)
                         # Positions only (no sensors), so the box shows up and
@@ -409,7 +418,9 @@ def main(argv=None) -> None:
 
     if loop_times:
         dts = np.asarray(loop_times[1:] or loop_times)
-        print(f"loop rate: {1.0 / dts.mean():.1f} Hz (target {1.0 / ctrl_dt:.0f} Hz)")
+        print(f"loop rate: {1.0 / dts.mean():.1f} Hz (target {1.0 / ctrl_dt:.0f} Hz), "
+              f"late ticks {(dts > ctrl_dt * 1.05).mean() * 100:.1f}%, "
+              f"slowest {dts.max() * 1000:.0f} ms")
     if policy is not None:
         print(policy.latency_report())
     # mujoco.viewer runs glfw.init on its own thread but registers glfw.terminate
