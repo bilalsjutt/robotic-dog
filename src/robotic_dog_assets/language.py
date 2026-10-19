@@ -187,6 +187,25 @@ def system_prompt(places, here: str, busy: str) -> str:
     )
 
 
+def whisper_prompt(places) -> str:
+    return ", ".join(p.replace("_", " ") for p in places)
+
+
+def is_prompt_echo(transcript: str, places) -> bool:
+    """Whisper given noise or silence tends to return its prompt, or a piece of it.
+
+    An echo uses only prompt words and either names no place ("Places and") or
+    recites several. "kitchen" or "bedroom then kitchen" are real instructions.
+    """
+    words = re.findall(r"[a-z]+", transcript.lower())
+    vocabulary = set(re.findall(r"[a-z]+", whisper_prompt(places).lower()))
+    vocabulary |= {"robot", "dog", "places", "and", "then", "the"}
+    if not words or not set(words) <= vocabulary:
+        return False
+    named = {p for p in places if p.replace("_", " ") in " ".join(words)}
+    return len(named) == 0 or len(named) >= 3
+
+
 class GroqClient:
     """Whisper transcription and tool-call planning over Groq's OpenAI-style API."""
 
@@ -209,7 +228,7 @@ class GroqClient:
                 "language": "en",
                 "response_format": "json",
                 # Biases recognition toward the place names.
-                "prompt": "Robot dog. Places: " + ", ".join(p.replace("_", " ") for p in places),
+                "prompt": whisper_prompt(places),
             },
         )
         response.raise_for_status()
@@ -321,8 +340,8 @@ class Interpreter:
                                   "type the command instead")
         finally:
             wav_path.unlink(missing_ok=True)
-        if not transcript:
-            return Result("", [], "heard nothing")
+        if not transcript or is_prompt_echo(transcript, self.places):
+            return Result(transcript, [], "heard nothing clear: try again, closer to the mic")
         return self.interpret(transcript, here, busy)
 
     def interpret(self, text: str, here: str, busy: str) -> Result:

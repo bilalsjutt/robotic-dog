@@ -259,3 +259,42 @@ def policy():
     from robotic_dog_assets.policy import Policy
 
     return Policy()
+
+
+def test_prompt_echo_is_not_an_instruction():
+    from robotic_dog_assets.language import is_prompt_echo
+
+    assert is_prompt_echo("Robot dog.", PLACES)
+    assert is_prompt_echo("Places and", PLACES)
+    assert is_prompt_echo("home, living room, sofa, shelf", PLACES)
+    assert not is_prompt_echo("kitchen", PLACES)
+    assert not is_prompt_echo("go to the kitchen", PLACES)
+    assert not is_prompt_echo("sofa then home", PLACES)
+
+
+def test_say_only_plan_does_not_cancel_a_trip(apt_model):
+    d = mujoco.MjData(apt_model)
+    navigator = navigation.Navigator(apt_model)
+    tasks = TaskQueue(navigator)
+    tasks.load([Action("goto", place="kitchen")])
+    tasks.update(d)
+    tasks.load([Action("say", text="Hello!")])
+    assert navigator.active and tasks.busy and tasks.said == "Hello!"
+
+
+def test_microphone_level_checks(tmp_path):
+    from robotic_dog_assets.voice import level_problem
+
+    def wav(samples):
+        path = tmp_path / "t.wav"
+        with wave.open(str(path), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(16000)
+            f.writeframes(np.asarray(samples, np.int16).tobytes())
+        return path
+
+    assert "clipping" in level_problem(wav(np.full(16000, -32768)))  # This laptop at +50 dB.
+    assert "silent" in level_problem(wav(np.zeros(16000)))
+    speech = 3000 * np.sin(np.linspace(0, 2000, 16000))
+    assert level_problem(wav(speech)) is None

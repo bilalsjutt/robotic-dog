@@ -279,6 +279,8 @@ SCENES = {
     "apartment": build_apartment,
     "house": build_house,
 }
+# Scenes with a layout file (places and rooms), i.e. where navigation works.
+LAYOUTS = {"apartment": load_layout, "house": load_house_layout}
 
 
 def load_scene(name: str) -> mujoco.MjModel:

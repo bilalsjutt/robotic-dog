@@ -60,8 +60,24 @@ def load_places(layout: dict | None = None) -> dict[str, np.ndarray]:
     return {name: np.asarray(xy, dtype=np.float64) for name, xy in layout["places"].items()}
 
 
-def room_of(xy: np.ndarray) -> str:
-    return "living room (Room A)" if xy[0] < 2.0 else "kitchen (Room B)"
+def load_rooms(layout: dict | None = None) -> dict[str, np.ndarray]:
+    """Room name -> floor polygon (x, y) from a scene layout's "rooms"."""
+    layout = layout or scene.load_layout()
+    return {name: np.asarray(poly, dtype=np.float64) for name, poly in layout["rooms"].items()}
+
+
+def room_at(rooms, xy) -> str | None:
+    """Name of the room whose floor polygon contains xy (even-odd rule)."""
+    x, y = xy[0], xy[1]
+    for name, polygon in rooms.items():
+        polygon = np.asarray(polygon)
+        inside = False
+        for (x1, y1), (x2, y2) in zip(np.roll(polygon, 1, axis=0), polygon):
+            if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+                inside = not inside
+        if inside:
+            return name
+    return None
 
 
 # --- Map -------------------------------------------------------------------------
@@ -353,10 +369,12 @@ class Navigator:
         mj_model: mujoco.MjModel,
         places: dict[str, np.ndarray] | None = None,
         timeout: float = GOAL_TIMEOUT,
+        rooms: dict[str, np.ndarray] | None = None,
     ):
         self.grid = OccupancyGrid(mj_model)
         self.planner = Planner(self.grid)
         self.places = places if places is not None else load_places()
+        self.rooms = rooms if rooms is not None else load_rooms()
         self.timeout = timeout
         self.status = Status()
         self.path: np.ndarray | None = None
@@ -468,8 +486,9 @@ class Navigator:
         xy = mj_data.qpos[:2]
         name = self.nearest_place(mj_data)
         dist = np.linalg.norm(self.places[name] - xy)
-        return (f"at ({xy[0]:.2f}, {xy[1]:.2f}) in the {room_of(xy)}, "
-                f"{dist:.1f} m from {name}")
+        room = room_at(self.rooms, xy)
+        where = f"in the {room.replace('_', ' ')}" if room else "between rooms"
+        return f"at ({xy[0]:.2f}, {xy[1]:.2f}) {where}, {dist:.1f} m from {name}"
 
 
 _PATH_RGBA = np.array([0.1, 0.6, 0.95, 0.9], dtype=np.float32)

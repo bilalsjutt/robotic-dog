@@ -31,6 +31,8 @@ from robotic_dog_assets.navigation import (  # noqa: E402
     SENSED_RANGE,
     Navigator,
     draw_route,
+    load_places,
+    load_rooms,
     overrides,
 )
 from robotic_dog_assets.sensors import RangeSensor  # noqa: E402
@@ -38,7 +40,7 @@ from robotic_dog_assets.tasks import TaskQueue  # noqa: E402
 from robotic_dog_assets.textinput import HELP as TEXT_HELP  # noqa: E402
 from robotic_dog_assets.textinput import TextCommands  # noqa: E402
 from robotic_dog_assets.voice import MAX_SECONDS as MAX_TALK  # noqa: E402
-from robotic_dog_assets.voice import Recorder  # noqa: E402
+from robotic_dog_assets.voice import Recorder, level_problem  # noqa: E402
 
 HELP_TEXT = (
     "Gamepad: left stick move/strafe, right stick turn, A assist, X rays, B box, "
@@ -66,7 +68,7 @@ def handle_text(command, navigator, tasks, interpreter, mj_data, operator) -> st
     if verb == "help":
         return TEXT_HELP
     if navigator is None:
-        return "navigation needs a map: only --scene apartment has one so far"
+        return "navigation needs a map: run with --scene house or --scene apartment"
     if verb == "stop":
         operator.keyboard.stop()
         tasks.clear()
@@ -87,6 +89,8 @@ def apply_result(result, tasks, operator) -> str:
         return result.error
     operator.keyboard.stop()  # A stale key latch would count as an override.
     tasks.load(result.actions)
+    if all(a.kind == "say" for a in result.actions):
+        return f'says: "{tasks.said}"'
     return "plan: " + " > ".join(map(str, result.actions))
 
 
@@ -226,7 +230,10 @@ def main(argv=None) -> None:
     assist = Assist(sensor.angles, model.command_limits(), args.assist_strength)
     assist_on, rays_on = config.ASSIST_ON_AT_START, config.RAYS_ON_AT_START
     ahead = config.RAY_RANGE
-    navigator = Navigator(mj_model) if args.scene == "apartment" else None
+    navigator = None
+    if args.scene in scene.LAYOUTS:
+        layout = scene.LAYOUTS[args.scene]()
+        navigator = Navigator(mj_model, load_places(layout), rooms=load_rooms(layout))
     tasks = TaskQueue(navigator) if navigator is not None else None
     api_key = config.groq_api_key()
     interpreter = Interpreter(
@@ -316,8 +323,12 @@ def main(argv=None) -> None:
                                     "no pw-record or arecord: type the instruction")
                             elif not starting and recorder.recording:
                                 wav = recorder.stop()
+                                problem = wav and level_problem(wav)
                                 if wav is None:
                                     message = "too short: hold the button while speaking"
+                                elif problem:
+                                    message = problem
+                                    wav.unlink(missing_ok=True)
                                 else:
                                     interpreter.submit_audio(
                                         wav, navigator.nearest_place(mj_data),

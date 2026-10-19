@@ -29,7 +29,15 @@ class TaskQueue:
         return self.actions[self.index] if self.busy else None
 
     def load(self, actions: list[Action]) -> None:
-        """Replace whatever was running with a new plan (started on the next update)."""
+        """Replace whatever was running with a new plan (started on the next update).
+
+        A plan that only talks (say) is shown without stopping the current one:
+        a greeting, or a misheard instruction answered with "sorry?", must not
+        cancel a trip.
+        """
+        if actions and all(a.kind == "say" for a in actions):
+            self.said = " ".join(a.text for a in actions)
+            return
         self.navigator.cancel("new plan")
         self.actions, self.index, self._running = list(actions), 0, False
         self.said = ""

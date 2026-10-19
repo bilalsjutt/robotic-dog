@@ -244,3 +244,78 @@ def test_drives_itself_between_rooms_without_contact(rig, grid):
             contacts += _body_contacts(m, d) > 0
         assert nav.status.state == "arrived", nav.status.message
         assert contacts == 0, goal
+
+
+# --- Named places (Stage 3) -----------------------------------------------------------
+
+HOUSE_LAYOUT = scene.load_house_layout()
+HOUSE_PLACES = navigation.load_places(HOUSE_LAYOUT)
+HOUSE_ROOMS = navigation.load_rooms(HOUSE_LAYOUT)
+EXPECTED_ROOM = {
+    "home": "living_room", "living_room": "living_room", "tv": "living_room",
+    "dining_table": "living_room", "kitchen": "kitchen", "counter": "kitchen",
+    "fridge": "kitchen", "bedroom": "bedroom", "bed": "bedroom", "desk": "bedroom",
+    "dresser": "bedroom", "bathroom": "bathroom", "toilet": "bathroom", "sink": "bathroom",
+}
+
+
+def test_places_are_in_their_rooms():
+    assert set(HOUSE_PLACES) == set(EXPECTED_ROOM)
+    for name, xy in HOUSE_PLACES.items():
+        assert navigation.room_at(HOUSE_ROOMS, xy) == EXPECTED_ROOM[name], name
+
+
+@pytest.mark.parametrize("name", sorted(HOUSE_PLACES))
+def test_places_fit_the_robot_at_any_heading(rig, name):
+    controller = rig[0]
+    m, d = controller.mj_model, controller.mj_data
+    for yaw in np.radians(np.arange(0, 360, 30)):
+        controller.reset()
+        d.qpos[:2] = HOUSE_PLACES[name]
+        d.qpos[3:7] = [np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)]
+        mujoco.mj_forward(m, d)
+        assert not controller.overlaps_scenery(), np.degrees(yaw)
+
+
+def test_every_place_reaches_every_other(grid):
+    planner = navigation.Planner(grid)
+    for goal in HOUSE_PLACES.values():
+        assert planner.set_goal(goal)
+        for start in HOUSE_PLACES.values():
+            assert planner.path_from(start) is not None
+
+
+def test_where_am_i_names_the_room(house):
+    nav = navigation.Navigator(house, HOUSE_PLACES, rooms=HOUSE_ROOMS)
+    d = mujoco.MjData(house)
+    model.reset_to_home(house, d)
+    assert "in the living room" in nav.where(d)
+    d.qpos[:2] = HOUSE_PLACES["toilet"]
+    assert "in the bathroom" in nav.where(d) and "from toilet" in nav.where(d)
+
+
+def test_go_to_the_bedroom_and_come_back_plans():
+    from robotic_dog_assets.language import Action, keyword_plan
+
+    assert keyword_plan("go to the bedroom, then come back", list(HOUSE_PLACES), "home") == [
+        Action("goto", place="bedroom"), Action("goto", place="home")]
+
+
+def test_drives_to_furniture_without_contact(rig):
+    controller, sensor, assist = rig
+    m, d = controller.mj_model, controller.mj_data
+    nav = navigation.Navigator(m, HOUSE_PLACES, rooms=HOUSE_ROOMS)
+    controller.reset()
+    assist.reset()
+    for goal in ("fridge", "bed", "toilet", "tv"):
+        nav.go_to(goal, d)
+        contacts = 0
+        while nav.active:
+            distances = sensor.read()
+            auto = nav.update(d, sensor.hit_points(navigation.SENSED_RANGE))
+            command = assist.adjust(auto if auto is not None else np.zeros(3), distances)
+            controller.apply(controller.compute_ctrl(command))
+            assert not controller.is_down()
+            contacts += _body_contacts(m, d) > 0
+        assert nav.status.state == "arrived", (goal, nav.status.message)
+        assert contacts == 0, goal

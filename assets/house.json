@@ -3,11 +3,37 @@
     "Realistic house (HOUSE_PLAN.md): MolmoSpaces ProcTHOR-10K house val_930,",
     "copied into assets/house/ by vendor_house.py. Coordinates in metres, MuJoCo",
     "frame (the house's layout JSON x, z = MuJoCo x, y). Rooms: living room",
-    "(west), bedroom (east), bathroom (north-east), kitchen (south-east)."
+    "(north-west), kitchen (south-west), bedroom (east), bathroom (north).",
+    "places and rooms are written by house_places.py; edit places by hand."
   ],
   "scene": "house/scenes/procthor-10k-val/val_930.xml",
   "robot_start": [2.23, 7.42],
   "cameras": {
-    "overhead": {"pos": [4.1, 5.3, 11.0], "fovy": 55}
+    "overhead": {
+      "pos": [4.1, 5.3, 11.0],
+      "fovy": 55
+    }
+  },
+  "places": {
+    "home": [2.23, 7.42],
+    "bedroom": [6.22, 5.18],
+    "bathroom": [6.47, 8.33],
+    "kitchen": [2.27, 3.73],
+    "living_room": [1.87, 7.43],
+    "bed": [8.42, 5.73],
+    "dresser": [4.52, 6.88],
+    "desk": [6.27, 5.73],
+    "toilet": [8.47, 8.33],
+    "sink": [4.12, 8.13],
+    "counter": [0.82, 3.08],
+    "fridge": [2.52, 3.03],
+    "tv": [2.92, 7.23],
+    "dining_table": [1.92, 6.68]
+  },
+  "rooms": {
+    "bedroom": [[3.711, 1.855], [3.711, 5.566], [3.711, 7.421], [9.277, 7.421], [9.277, 3.711], [5.566, 3.711], [5.566, 1.855]],
+    "bathroom": [[3.711, 7.421], [3.711, 9.277], [9.277, 9.277], [9.277, 7.421]],
+    "kitchen": [[0.0, 1.855], [0.0, 5.566], [3.711, 5.566], [3.711, 1.855]],
+    "living_room": [[0.0, 5.566], [0.0, 9.277], [3.711, 9.277], [3.711, 7.421], [3.711, 5.566]]
   }
 }

@@ -10,9 +10,18 @@ import signal
 import subprocess
 import tempfile
 import time
+import wave
 from pathlib import Path
 
+import numpy as np
+
 MIN_SECONDS = 0.3  # Shorter presses are treated as accidental.
+# Input level checks on the int16 samples. A mic whose gain is too high (input
+# volume plus "Mic Boost" in alsamixer) records a flat line pinned at full
+# scale; Whisper then "hears" its own prompt.
+CLIPPED = 32000
+MAX_CLIPPED_FRACTION = 0.2
+SILENT_RMS = 30.0
 MAX_SECONDS = 15.0  # Recording stops by itself after this.
 _BYTES_PER_SECOND = 16000 * 2
 
@@ -68,3 +77,17 @@ class Recorder:
             path.unlink(missing_ok=True)
             return None
         return path
+
+
+def level_problem(wav_path: Path) -> str | None:
+    """Why the recording is unusable (clipped or silent), or None if it is fine."""
+    with wave.open(str(wav_path)) as f:
+        samples = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float64)
+    if samples.size == 0:
+        return "recorded nothing: check the microphone"
+    if np.mean(np.abs(samples) >= CLIPPED) > MAX_CLIPPED_FRACTION:
+        return ("microphone is clipping: lower the input volume "
+                "(Settings > Sound > Input, or Capture / Mic Boost in alsamixer)")
+    if np.sqrt(np.mean(samples ** 2)) < SILENT_RMS:
+        return "microphone is silent: check it is not muted"
+    return None

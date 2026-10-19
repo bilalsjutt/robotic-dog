@@ -128,6 +128,26 @@ when the operator says so.
 - Voice and typed commands pick up the new names automatically, so "go to the
   bedroom, then come back" works as PHASES.md wrote it.
 
+#### Stage 3 notes
+
+- `house_places.py` writes places and room polygons into `assets/house.json`:
+  rooms (living_room, kitchen, bedroom, bathroom) at the free spot nearest
+  each room's centroid; furniture (bed, desk, dresser, toilet, sink, fridge,
+  counter, tv, dining_table) at the free spot nearest the object, in the same
+  room, ≥ 0.4 m from anything; plus home. Hand-editable.
+- Rooms are now data for both scenes (`rooms` in `apartment.json` too);
+  "where am i" names the room from the polygons.
+- `--scene house` runs the navigator and the voice / language layer with the
+  house's places, so "go to the bedroom, then come back" works as PHASES.md
+  wrote it. Live: typed instruction via the LLM, both legs driven, 49.6 Hz.
+- Voice found broken live: this laptop's internal mic at Capture 100 % +
+  Internal Mic Boost +20 dB records a flat line at full scale, and Whisper
+  answered with its own prompt ("Robot dog.", "Places and"), which then
+  replaced the running trip. Fixed in the demo: recordings are level-checked
+  before sending (clipping / silence reported on the HUD), prompt echoes are
+  discarded, and say-only plans never cancel a trip. The system gain itself
+  is the operator's setting (Capture 30, Boost 0 measured clean).
+
 ### Stage 4 — Sensors, cameras, frame rate
 
 - Rays and the camera guard include the house geometry.
