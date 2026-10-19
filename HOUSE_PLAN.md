@@ -41,6 +41,32 @@ when the operator says so.
   - whether a ceiling has to be removed for the overhead camera.
 - Report screenshots and numbers; the operator picks the house.
 
+#### Stage 0 results
+
+- Data: scenes are `mujoco/scenes/procthor-10k-val/20251217/shards/00000.tar`
+  (82 MB, 1000 houses, 20–90 KB each: walls, room floors, layout JSON); the
+  furniture is the shared THOR library `mujoco/objects/thor/20251117`
+  (1.35 GB without the 225 MB sky-box package, 2.9 GB unpacked). Scene XML
+  references it as `../../objects/thor/...`. Layout JSON `x, z` = MuJoCo
+  `x, y`.
+- 314 of 1000 houses have kitchen, living room, bedroom and bathroom in ≤ 5
+  rooms. Trialled the four smallest: 708 (5 rooms, 51 m²), 453 (58 m²),
+  5 (60 m²), 930 (62 m²).
+- Loading: house attached to the training spec with MjSpec, so the policy's
+  physics options are kept (the house's impratio, cone, integrator and
+  noslip are discarded). Every joint deleted (furniture, drawers, doors
+  static); collision hulls remapped to the wall bits and hidden group 4; the
+  house's floor plane removed (ours is used) and ours made invisible, because
+  the house's floor meshes sit 2 cm below it. Sky-box texture dropped.
+- Per house: ~1350–1750 geoms (~240 visible, rest collision hulls), 800–1400
+  meshes, 50–60 textures, 90–110 MB texture memory, compile 3.3–3.8 s.
+- Walk check (headless, open-loop turn/walk 14 s, no assist): no falls in
+  any house; physics 15–18× real time.
+- Frame rate: two shadow-casting lights (ours + the house's sun) gave
+  41–47 Hz. With only one light casting shadows, all four hold 50.0 Hz at
+  shadow size 2048 (≤ 2.5 % of ticks over 20 ms, one-time texture upload
+  hitch at start-up).
+
 ### Stage 1 — Load the house (`--scene house`)
 
 - Build the scene with MjSpec: house MJCF + Go1 from the training spec, then
