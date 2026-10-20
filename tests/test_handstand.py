@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from robotic_dog_assets import config, model, scene
-from robotic_dog_assets.controller import HANDSTAND, WALK, Controller
+from robotic_dog_assets.controller import GETUP, HANDSTAND, WALK, Controller
 from robotic_dog_assets.policy import Policy
 
 STILL = np.zeros(3, np.float32)
@@ -172,14 +172,17 @@ def test_hud_names_the_policy_and_what_is_suspended():
     from robotic_dog_assets.navigation import Status
     from robotic_dog_assets.run_demo import SUSPENDED, overlay
 
-    def top_left(policy):
+    def top_left(policy, recovery=""):
         texts = overlay("gamepad", STILL, False, "tracking", False, True, True, 3.0,
-                        Status(), "", None, policy)
+                        Status(), "", None, policy, recovery)
         labels, values = texts[0][2].split("\n"), texts[0][3].split("\n")
         return dict(zip(labels, values))
 
     walk, hand = top_left(WALK), top_left(HANDSTAND)
     assert walk["POLICY"] == "WALK" and walk["assist"] == "ON"
     assert hand["POLICY"] == "HANDSTAND"
-    assert hand["assist"] == SUSPENDED and hand["nav"] == SUSPENDED
+    assert hand["assist"] == SUSPENDED[HANDSTAND] and hand["nav"] == SUSPENDED[HANDSTAND]
     assert "no command" in hand["input"]
+    getup = top_left(GETUP, "rolling upright")
+    assert getup["POLICY"] == "RECOVERING" and "rolling upright" in getup["input"]
+    assert getup["assist"] == SUSPENDED[GETUP] and getup["nav"] == SUSPENDED[GETUP]

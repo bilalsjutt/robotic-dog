@@ -24,7 +24,16 @@ from robotic_dog_assets.camera import (  # noqa: E402
     set_camera,
 )
 from robotic_dog_assets.assist import Assist  # noqa: E402
-from robotic_dog_assets.controller import HANDSTAND, WALK, Controller  # noqa: E402
+from robotic_dog_assets.controller import (  # noqa: E402
+    GETUP,
+    HANDSTAND,
+    RECOVERED,
+    RECOVERING,
+    RECOVERY_FAILED,
+    STOOD_UP,
+    WALK,
+    Controller,
+)
 from robotic_dog_assets.gamepad import OperatorInput  # noqa: E402
 from robotic_dog_assets.language import GroqClient, Interpreter  # noqa: E402
 from robotic_dog_assets.navigation import (  # noqa: E402
@@ -52,7 +61,7 @@ HELP_TEXT = (
     "where am i, list places"
 )
 _HEARD_CHARS = 60
-SUSPENDED = "suspended (handstand)"
+SUSPENDED = {HANDSTAND: "suspended (handstand)", GETUP: "suspended (recovering)"}
 WARM_UP = 1.0  # s of rendering, robot not stepped, before the control loop.
 
 
@@ -164,20 +173,26 @@ def overlay(
     message: str = "",
     language=None,
     policy: str = WALK,
+    recovery: str = "",
 ):
-    """command is what the policy receives, i.e. after the assist."""
-    handstand = policy == HANDSTAND
-    status = "PAUSED" if paused else "FELL: standing up..." if down else source
-    if handstand and not paused:
+    """command is what the policy receives, i.e. after the assist.
+
+    recovery: what get-up mode is doing ("rolling upright"), shown as input.
+    """
+    suspended = SUSPENDED.get(policy)
+    status = "PAUSED" if paused else "FELL: about to recover..." if down else source
+    if policy == HANDSTAND and not paused:
         status = "none: the handstand takes no command"
+    elif policy == GETUP and not paused:
+        status = f"none: RECOVERING, {recovery}"
     ahead_text = f"{ahead:.2f} m" if ahead < config.RAY_RANGE - 0.5 else "clear"
     labels = "POLICY\ninput\nforward\nsideways\nturn\ncamera\nassist\nrays\nahead"
     values = (
-        f"{policy.upper()}\n{status}\n"
+        f"{'RECOVERING' if policy == GETUP else policy.upper()}\n{status}\n"
         f"{command[0]:+.2f} m/s\n"
         f"{command[1]:+.2f} m/s\n"
         f"{command[2]:+.2f} rad/s\n"
-        f"{camera}\n{SUSPENDED if handstand else on_off(assist_on)}\n"
+        f"{camera}\n{suspended or on_off(assist_on)}\n"
         f"{on_off(rays_on)}\n{ahead_text}"
     )
     if nav_status is not None:
@@ -186,7 +201,7 @@ def overlay(
             f" {nav_status.remaining:.1f} m"
             if nav_status.state in ("driving", "stuck") else ""
         )
-        nav_text = SUSPENDED if handstand else f"{nav_status.state}{remaining}"
+        nav_text = suspended or f"{nav_status.state}{remaining}"
         values += f"\n{nav_status.goal or '-'}\n{nav_text}"
     texts = [
         (mujoco.mjtFontScale.mjFONTSCALE_200, mujoco.mjtGridPos.mjGRID_TOPLEFT,
@@ -215,7 +230,7 @@ def main(argv=None) -> None:
     mj_model = scene.load_scene(args.scene)
     mj_model.vis.quality.shadowsize = config.SHADOW_SIZE
     mj_data = mujoco.MjData(mj_model)
-    policy = handstand_policy = None
+    policy = handstand_policy = getup_policy = None
     if not args.no_policy:
         from robotic_dog_assets.policy import Policy
 
@@ -226,7 +241,12 @@ def main(argv=None) -> None:
             handstand_policy = Policy(config.HANDSTAND_POLICY_PATH, config.HANDSTAND_ENV_NAME)
         else:
             print(f"no handstand policy at {config.HANDSTAND_POLICY_PATH}: handstand off")
-    controller = Controller(mj_model, mj_data, policy, handstand_policy)
+        if config.GETUP_POLICY_PATH.exists():
+            print("loading get-up policy and compiling...")
+            getup_policy = Policy(config.GETUP_POLICY_PATH, config.GETUP_ENV_NAME)
+        else:
+            print(f"no get-up policy at {config.GETUP_POLICY_PATH}: falls end in a reset")
+    controller = Controller(mj_model, mj_data, policy, handstand_policy, getup_policy)
 
     fixed_command = None
     if args.command:
@@ -268,8 +288,6 @@ def main(argv=None) -> None:
     message = ""
     cameras = camera_names(mj_model, views)
     camera_guard = CameraGuard(mj_model, mj_data)
-    stand_up_ticks = round(config.STAND_UP_DELAY / model.ctrl_dt())
-    down_ticks = 0
     camera = 0
     paused = False
     loop_times = []
@@ -329,17 +347,17 @@ def main(argv=None) -> None:
                                 tasks.clear()
                             operator.keyboard.stop()
                             assist.reset()
-                            down_ticks = 0
                             controller.switch(HANDSTAND)
                             message = "HANDSTAND: navigation and assist suspended"
                         print(message)
-                    handstand = controller.mode.name == HANDSTAND
-                    if handstand:
-                        command = manual = np.zeros(3, np.float32)  # No command input.
+                    # Handstand and get-up take no command: sticks, navigation,
+                    # tasks and the assist all wait.
+                    no_command = not controller.mode.takes_command
+                    if no_command:
+                        command = manual = np.zeros(3, np.float32)
                     if "reset" in events:
                         controller.reset()
                         assist.reset()
-                        down_ticks = 0
                         if navigator is not None:
                             message = navigator.cancel("reset")
                         if tasks is not None:
@@ -381,6 +399,8 @@ def main(argv=None) -> None:
                                 f" ({result.note})" if result.note else "")
                             if controller.mode.name == HANDSTAND:
                                 message = "navigation suspended in handstand: RS / F12 to walk"
+                            elif controller.mode.name == GETUP:
+                                message = "recovering from a fall: give the instruction again after"
                             else:
                                 message = apply_result(result, tasks, operator)
                             print(message)
@@ -392,13 +412,14 @@ def main(argv=None) -> None:
                         print(message)
                     distances = sensor.read()
                     ahead = assist.front_clearance(distances)
-                    handstand = controller.mode.name == HANDSTAND  # reset leaves it.
-                    if tasks is not None and not paused and not handstand:
+                    no_command = not controller.mode.takes_command  # reset leaves it.
+                    handstand = controller.mode.name == HANDSTAND
+                    if tasks is not None and not paused and not no_command:
                         update = tasks.update(mj_data)
                         if update and update != message:
                             message = update
                             print(message)
-                    if navigator is not None and not paused and not handstand:
+                    if navigator is not None and not paused and not no_command:
                         was = navigator.status.state
                         auto = navigator.update(mj_data, sensor.hit_points(SENSED_RANGE))
                         if auto is not None:
@@ -406,7 +427,7 @@ def main(argv=None) -> None:
                         if navigator.status.state != was and navigator.status.message:
                             message = navigator.status.message
                             print(message)
-                    if assist_on and not handstand:  # It acts on velocity commands.
+                    if assist_on and not no_command:  # It acts on velocity commands.
                         command = assist.adjust(command, distances)
                     viewer.user_scn.ngeom = 0
                     if rays_on:
@@ -423,11 +444,24 @@ def main(argv=None) -> None:
                                 controller.switch(WALK)
                                 message = "handstand: fell, walking policy back"
                                 print(message)
-                        else:
-                            down_ticks = down_ticks + 1 if controller.is_down() else 0
-                            if down_ticks >= stand_up_ticks:
-                                controller.stand_up()
-                                down_ticks = 0
+                        fall = controller.watch_fall()  # Does nothing in handstand.
+                        if fall == RECOVERING:
+                            operator.keyboard.stop()
+                            assist.reset()
+                            message = "RECOVERING: fell over, getting back up"
+                            if navigator is not None and (navigator.active or tasks.busy):
+                                tasks.clear()
+                                navigator.cancel("fell over")
+                                message += " (goal dropped)"
+                        elif fall == RECOVERED:
+                            message = (f"back on its feet in {controller.recovery_time:.1f} s:"
+                                       " walking")
+                        elif fall == RECOVERY_FAILED:
+                            message = "recovery failed: reset to standing"
+                        elif fall == STOOD_UP:
+                            message = "fell: reset to standing"
+                        if fall:
+                            print(message)
                     camera_guard.update(viewer.cam)
                 viewer.set_texts(overlay(
                     "autopilot" if navigator is not None and navigator.active
@@ -436,7 +470,7 @@ def main(argv=None) -> None:
                     command,
                     paused,
                     cameras[camera],
-                    down_ticks > 0,
+                    controller.falling,
                     assist_on,
                     rays_on,
                     ahead,
@@ -446,6 +480,7 @@ def main(argv=None) -> None:
                         voice_state(recorder, interpreter), heard, tasks.describe(), via
                     ),
                     controller.mode.name,
+                    controller.recovery_phase,
                 ))
                 viewer.sync()
 
@@ -470,6 +505,8 @@ def main(argv=None) -> None:
         print(policy.latency_report())
     if handstand_policy is not None and handstand_policy.latencies:
         print("handstand " + handstand_policy.latency_report())
+    if getup_policy is not None and getup_policy.latencies:
+        print("get-up " + getup_policy.latency_report())
     # mujoco.viewer runs glfw.init on its own thread but registers glfw.terminate
     # with atexit, so interpreter shutdown terminates GLFW from the wrong thread
     # and crashes (TLS assertion / heap corruption). All work is done; skip it.

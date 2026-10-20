@@ -13,6 +13,9 @@ ENV_NAME = "Go1JoystickFlatTerrain"
 # power costs nothing, and this one does a real handstand.
 HANDSTAND_POLICY_PATH = PROJECT_ROOT / "go1_handstand_policy"
 HANDSTAND_ENV_NAME = "Go1Handstand"
+# The third policy (PHASE6B_GETUP.md): stands the robot up from any fall.
+GETUP_POLICY_PATH = PROJECT_ROOT / "go1_getup_policy"
+GETUP_ENV_NAME = "Go1Getup"
 # The default "warp" implementation needs CUDA; this machine is CPU only.
 ENV_IMPL = "jax"
 
@@ -26,11 +29,44 @@ ENV_IMPL = "jax"
 SHADOW_SIZE = 2048
 
 # --- Fall recovery -------------------------------------------------------------
-# The policy cannot get up (that needs its own training run), so once the robot
-# has been down this long it is stood back up where it fell.
+# Without a get-up policy (or when it gives up, below), once the robot has been
+# down this long it is stood back up where it fell.
 DOWN_UPRIGHTNESS = 0.5  # Trunk z-axis . world up below this (tilted > 60 deg).
 DOWN_HEIGHT = 0.15  # Or trunk lower than this (m); it walks at ~0.28.
 STAND_UP_DELAY = 1.5  # Seconds down before standing up.
+
+# --- Get-up mode (PHASE6B_GETUP.md) ---------------------------------------------
+# Thresholds from go1/getup.py where it has them. "Gravity error" is its
+# orientation error: |body-frame gravity - (0, 0, -1)|^2, 0 upright, 4 on its back.
+GETUP_TARGET_HEIGHT = 0.275  # m, Getup._z_des.
+GETUP_UPRIGHT_ERROR = 0.01  # Getup._is_upright: exit only below this (~6 deg).
+# Enter when tilted past ~60 deg (error 2 * (1 - cos 60) = 1.0 at 60; 0.5 at
+# ~41) or slumped, for ENTER_DELAY: a stumble recovers on its own first.
+GETUP_ENTER_ERROR = 1.0
+GETUP_ENTER_HEIGHT = 0.18  # m; it walks at ~0.28-0.30.
+GETUP_ENTER_DELAY = 0.5  # s
+# Exit when upright, near standing height and nearly still, for EXIT_DELAY.
+# The gap between the enter and exit thresholds is the hysteresis.
+GETUP_HEIGHT_TOLERANCE = 0.02  # m around TARGET_HEIGHT.
+GETUP_STILL_SPEED = 0.2  # m/s, trunk linear speed.
+GETUP_STILL_RATE = 0.5  # rad/s, trunk angular speed.
+GETUP_EXIT_DELAY = 0.5  # s
+# The current go1_getup_policy rights the robot reliably (0.5-2 s) but then
+# lies upright on its belly, thighs swung back over the trunk, instead of
+# standing. Once it has rolled upright (error below ROLLED_ERROR, still, for
+# ROLLED_DELAY) but is not at standing height, a scripted stand finishes the
+# job: fold the calves, swing the thighs under the trunk, push up to the home
+# pose, hold. A policy that stands by itself goes straight to the exit test.
+GETUP_ROLLED_ERROR = 0.05  # ~13 deg
+GETUP_ROLLED_DELAY = 0.3  # s
+GETUP_FOLD_CALF = -2.7  # rad, calves folded tight (joint limit -2.82).
+GETUP_TUCK_THIGH = 1.2  # rad, thighs under the trunk.
+GETUP_STAND_STAGES = (0.4, 1.0, 1.0, 0.5)  # s: fold, tuck, push up, hold.
+# The walker gets a zero command for this long after taking over.
+GETUP_SETTLE = 0.4  # s
+# Failsafe: give up after this long in get-up mode, report it and stand the
+# robot up by teleport instead.
+GETUP_TIMEOUT = 10.0  # s
 
 # --- Handstand mode (PHASE6_HANDSTAND.md) ----------------------------------------
 # Entering is refused unless the robot stands still and upright, as at the

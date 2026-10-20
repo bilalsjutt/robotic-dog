@@ -56,9 +56,8 @@ layout, colours and camera positions live in `assets/apartment.json`. The
 follow camera moves in front of any wall that would block the view and slides
 back out once the way is clear. The robot cannot see: it will walk into walls,
 and that is expected. A gentle bump stalls it; ramming a wall at full speed can
-tip it over. If it falls, it lies on the floor and after 1.5 s stands back up
-where it fell (the policy cannot get up by itself). Back (or Delete) sends it
-back to the start in Room A at any time.
+tip it over. If it falls, it gets back up by itself (see "Fall recovery"
+below). Back (or Delete) sends it back to the start in Room A at any time.
 
 ## Realistic house
 
@@ -191,10 +190,33 @@ policy is driving.
   navigation are suspended (the policy takes no command); voice and typed plans
   are refused.
 - If the trunk stays below 0.2 m (or flips) for half a second the walking policy
-  takes back over, and the usual fall recovery stands it up if needed. Leaving a
-  handstand is not graceful: a get-up policy would be the fix.
+  takes back over, and fall recovery gets it up if needed.
 - To try another handstand checkpoint (same env, e.g. a fine-tuned run), point
   `HANDSTAND_POLICY_PATH` in `config.py` at it.
+
+## Fall recovery
+
+A third trained policy (`go1_getup_policy`, Playground `Go1Getup`) takes over
+automatically when the robot falls: tilted past ~60 deg or trunk below 0.18 m
+for half a second. Knock it over with the mouse (double-click the trunk,
+Ctrl + right-drag) to see it. The HUD's POLICY row reads RECOVERING.
+
+- The get-up policy rolls the robot upright from any fall (back, sides, nose,
+  tail) in 0.5-2 s. The current checkpoint then lies upright on its belly
+  instead of standing, so a scripted motion finishes the job: fold the calves,
+  swing the thighs under the trunk, push up to the standing pose. A checkpoint
+  that stands by itself skips that step; check one with
+  `uv run python -m robotic_dog_assets.check_getup path/to/weights`.
+- Once it is upright at standing height and still for half a second, the
+  walking policy takes back over with a zero command for 0.4 s, then the sticks
+  work again. Whole recovery: about 3-5 s.
+- Entering drops any navigation goal and plan (the HUD says so); sticks, assist,
+  voice and typed plans wait until it stands. Never triggers in handstand mode.
+- Failsafe: after 10 s without standing it gives up, says "recovery failed"
+  and resets to standing where it fell. Back / Delete resets at any time.
+- Get-up was trained with every leg part touching the floor; walking only with
+  the feet. The controller switches the robot's collision set with the mode, so
+  each policy sees the contacts it was trained with.
 
 ## Tests
 

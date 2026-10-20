@@ -34,7 +34,7 @@ ROBOT_CONTYPE = 2
 ROBOT_CONAFFINITY = 1  # Matches the floor's contype: lie on it when fallen.
 WALL_CONTYPE = 1
 WALL_CONAFFINITY = 2
-_COLLISION_GROUP = 3  # Robot collision geoms; visual meshes are group 2.
+COLLISION_GROUP = 3  # Robot collision geoms; visual meshes are group 2.
 # Walls and furniture get their own geom group, so ray casts (sensors.py) can
 # select the apartment and nothing else: not the robot, not the floor (group 0).
 SCENERY_GROUP = 1  # Visible by default in the viewer.
@@ -61,7 +61,7 @@ def _training_spec() -> mujoco.MjSpec:
 
 def _is_bumper(geom: mujoco.MjsGeom) -> bool:
     body = geom.parent.name
-    return geom.group == _COLLISION_GROUP and (
+    return geom.group == COLLISION_GROUP and (
         body == "trunk" or body.endswith("_thigh")
     )
 

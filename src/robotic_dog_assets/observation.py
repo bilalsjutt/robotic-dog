@@ -22,6 +22,11 @@ the control loop must feed the same lag (two-deep action buffer).
 The handstand policy (Handstand._get_obs, go1/handstand.py) reads the same
 first 45 values and no command: build_handstand_observation. Its step() also
 builds the obs before updating last_act, so the same two-deep lag applies.
+
+The get-up policy (Getup._get_obs, go1/getup.py) reads 42 values: the same
+block WITHOUT the leading linear velocity (it starts at the gyro), and no
+command: build_getup_observation. Getup.step also builds the obs before
+updating last_act: same lag.
 """
 
 import mujoco
@@ -29,6 +34,7 @@ import numpy as np
 
 OBS_SIZE = 48
 HANDSTAND_OBS_SIZE = 45
+GETUP_OBS_SIZE = 42
 _GRAVITY = np.array([0.0, 0.0, -1.0])
 
 
@@ -45,14 +51,18 @@ def _actuated_joint_addrs(mj_model: mujoco.MjModel) -> tuple[np.ndarray, np.ndar
 
 
 def _proprioception(
-    mj_model: mujoco.MjModel, mj_data: mujoco.MjData, lagged_action: np.ndarray
+    mj_model: mujoco.MjModel,
+    mj_data: mujoco.MjData,
+    lagged_action: np.ndarray,
+    linvel: bool = True,
 ) -> np.ndarray:
-    """The 45 values both policies start with (slots 0:45 above)."""
+    """The 45 values walking and handstand start with (slots 0:45 above);
+    without the linear velocity (3:45), what the get-up policy reads."""
     qpos_adr, qvel_adr = _actuated_joint_addrs(mj_model)
     default_pose = mj_model.keyframe("home").qpos[qpos_adr]
     imu_xmat = mj_data.site_xmat[mj_model.site("imu").id].reshape(3, 3)
     return np.concatenate([
-        _sensor(mj_model, mj_data, "local_linvel"),
+        _sensor(mj_model, mj_data, "local_linvel") if linvel else np.zeros(0),
         _sensor(mj_model, mj_data, "gyro"),
         imu_xmat.T @ _GRAVITY,
         mj_data.qpos[qpos_adr] - default_pose,
@@ -79,4 +89,12 @@ def build_handstand_observation(
 ) -> np.ndarray:
     obs = _proprioception(mj_model, mj_data, lagged_action).astype(np.float32)
     assert obs.shape == (HANDSTAND_OBS_SIZE,), obs.shape
+    return obs
+
+
+def build_getup_observation(
+    mj_model: mujoco.MjModel, mj_data: mujoco.MjData, lagged_action: np.ndarray
+) -> np.ndarray:
+    obs = _proprioception(mj_model, mj_data, lagged_action, linvel=False).astype(np.float32)
+    assert obs.shape == (GETUP_OBS_SIZE,), obs.shape
     return obs

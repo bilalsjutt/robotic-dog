@@ -94,6 +94,14 @@ still and upright; press again to walk. Other controls are in `README.md`.
   Enter, Delete, Insert, F8–F12 are used.
 - Laptop mic: keep Capture ~30 %, Boost 0, or recordings clip.
 
+### Phase 6b — get-up (`PHASE6B_GETUP.md`, branch `phase6b-getup`)
+- `go1_getup_policy` (env `Go1Getup`, 42-dim obs without linvel, ctrl =
+  qpos[7:] + a * 0.5). `Controller.watch_fall()` switches to it automatically
+  after a fall and back to walking; full-body collisions only in get-up mode.
+- The checkpoint rolls upright but does not stand; a scripted stand finishes.
+  Retrain and check with `python -m robotic_dog_assets.check_getup <weights>`.
+- 10 s failsafe: teleport stand-up. Not yet checked live in the viewer.
+
 ## Still to do
 
 - Open the PR above and have the operator hand-check the right-stick click.
